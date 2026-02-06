@@ -43,7 +43,9 @@ export default function CajaPage() {
     efectivo_ventas: 0,
     transferencia_ventas: 0,
     gastos_efectivo: 0,
-    gastos_transferencia: 0
+    gastos_transferencia: 0,
+    devoluciones_efectivo: 0,
+    devoluciones_transferencia: 0
   });
   const [movimientos, setMovimientos] = useState<any[]>([]);
 
@@ -77,7 +79,9 @@ export default function CajaPage() {
                 efectivo_ventas: Number(r.efectivo_ventas),
                 transferencia_ventas: Number(r.transferencia_ventas),
                 gastos_efectivo: Number(r.gastos_efectivo),
-                gastos_transferencia: Number(r.gastos_transferencia)
+                gastos_transferencia: Number(r.gastos_transferencia),
+                devoluciones_efectivo: Number(r.devoluciones_efectivo),
+                devoluciones_transferencia: Number(r.devoluciones_transferencia)
             });
         }
 
@@ -190,8 +194,11 @@ export default function CajaPage() {
   };
 
   // Cálculos rápidos
-  const saldoEsperadoEfectivo = (activeSession?.monto_apertura || 0) + resumen.efectivo_ventas - resumen.gastos_efectivo;
-  const saldoEsperadoTransferencia = resumen.transferencia_ventas - resumen.gastos_transferencia;
+  const saldoEsperadoEfectivo =
+  (activeSession?.monto_apertura || 0) +
+  resumen.efectivo_ventas - resumen.gastos_efectivo - resumen.devoluciones_efectivo;
+  const saldoEsperadoTransferencia =
+  resumen.transferencia_ventas - resumen.gastos_transferencia - resumen.devoluciones_transferencia;
 
   if (loading) return <div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-green-600" /></div>;
 

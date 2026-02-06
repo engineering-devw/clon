@@ -1,0 +1,270 @@
+"use client";
+
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { 
+  Search, Filter, ChevronLeft, ChevronRight, 
+  Printer, Loader2, Calendar, User, CreditCard, 
+  Banknote, Layers, ArrowUpRight
+} from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { useReactToPrint } from "react-to-print";
+import { TicketPOS } from "@/components/pos/TicketPOS";
+
+const ITEMS_PER_PAGE = 10;
+
+export default function HistorialVentasPage() {
+  const supabase = createClient();
+  
+  // Estados de Datos
+  const [ventas, setVentas] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
+  
+  // Filtros
+  const [search, setSearch] = useState("");
+  const [filtroEstado, setFiltroEstado] = useState("todos");
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Estados para Re-impresión
+  const [printData, setPrintData] = useState<any>(null);
+  const ticketRef = useRef<HTMLDivElement>(null);
+  const handlePrint = useReactToPrint({ contentRef: ticketRef });
+
+  // --- CARGAR VENTAS ---
+  const fetchVentas = useCallback(async () => {
+    setLoading(true);
+    try {
+      let query = supabase
+        .from("ventas")
+        .select(`
+          *,
+          clientes!inner(nombre, numero_documento),
+          pagos(monto, metodo_pago, banco_destino)
+        `, { count: "exact" });
+
+      // Filtro por Cliente (Nombre o Documento)
+      if (search) {
+        query = query.or(`nombre.ilike.%${search}%,numero_documento.ilike.%${search}%`,
+            { foreignTable: 'clientes'}         
+        );
+      }
+
+      // Filtro por Estado (Pagada, Abono, Anulada)
+      if (filtroEstado !== "todos") {
+        query = query.eq("estado", filtroEstado);
+      }
+
+      const from = (currentPage - 1) * ITEMS_PER_PAGE;
+      const to = from + ITEMS_PER_PAGE - 1;
+
+      const { data, count, error } = await query
+        .range(from, to)
+        .order("creado_at", { ascending: false });
+
+      if (error) throw error;
+      setVentas(data || []);
+      setTotalCount(count || 0);
+    } catch (error: any) {
+      toast.error("Error al cargar historial: " + error.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentPage, search, filtroEstado, supabase]);
+
+  useEffect(() => { fetchVentas(); }, [fetchVentas]);
+
+// --- LÓGICA DE RE-IMPRESIÓN ---
+const preparePrint = async (venta: any) => {
+  try {
+    toast.info("Preparando documento...");
+    
+    // Obtenemos los items de esa venta específica
+    const { data: items, error } = await supabase
+      .from("venta_items")
+      .select("*")
+      .eq("venta_id", venta.id);
+
+    if (error) return toast.error("No se pudieron cargar los detalles");
+
+    // Calculamos desgloses de pagos para el ticket
+    const efectivo = venta.pagos?.filter((p: any) =>
+      p.metodo_pago === 'efectivo').reduce((acc: number, p: any) => acc + p.monto, 0) || 0;
+    const transferencia = venta.pagos?.filter((p: any) =>
+      p.metodo_pago === 'transferencia').reduce((acc: number, p: any) => acc + p.monto, 0) || 0;
+    const banco = venta.pagos?.find((p: any) =>
+      p.metodo_pago === 'transferencia')?.banco_destino;
+    
+    // Mapeamos los datos para que el TicketPOS los entienda
+    const infoTicket = {
+      venta: {
+        ...venta,
+        descuento_global: venta.descuento_global || 0
+      },
+      items: items.map(item => ({
+        nombre: item.nombre_snapshot, // Usamos el nombre guardado
+        cantidad: item.cantidad,
+        precio_venta: item.precio_costo_snapshot || (item.precio_unitario / (1 - item.descuento_porc / 100)), // Reconstrucción del precio
+        precio_unitario: item.precio_unitario,
+        descuento_porc: item.descuento_porc
+      })),
+      cliente: venta.clientes,
+      pagos: { efectivo, transferencia, banco },
+      cambio: 0
+    };
+
+    setPrintData(infoTicket);
+
+    setTimeout(() => {
+      handlePrint();
+    }, 500);
+  } catch (err: any) {
+    toast.error("Error al preparar ticket: " + err.message);
+  }
+};
+
+  return (
+    <div className="space-y-6">
+      {/* HEADER */}
+      <div className="flex justify-between items-center border-b border-border pb-6">
+        <div>
+          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Historial_de_Ventas</h1>
+          <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">Registros encontrados: {totalCount}</p>
+        </div>
+        <button onClick={() => fetchVentas()} className="p-2 border border-border hover:bg-muted"><RotateCcw size={16} /></button>
+      </div>
+
+      {/* BARRA DE FILTROS INDUSTRIAL */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-muted/30 p-4 border border-border">
+        <div className="md:col-span-2 relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+          <input 
+            type="text" 
+            placeholder="BUSCAR POR CLIENTE O CÉDULA..." 
+            className="w-full pl-10 bg-background border border-border py-2 text-xs font-mono"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
+          />
+        </div>
+        
+        <select 
+          className="bg-background border border-border py-2 text-[10px] font-mono uppercase"
+          value={filtroEstado}
+          onChange={(e) => { setFiltroEstado(e.target.value); setCurrentPage(1); }}
+        >
+          <option value="todos">TODOS LOS ESTADOS</option>
+          <option value="pagada">PAGADAS (TOTAL)</option>
+          <option value="abono_parcial">CON ABONOS / DEUDAS</option>
+          <option value="anulada">ANULADAS</option>
+        </select>
+
+        <div className="flex items-center gap-2 px-3 py-2 bg-background border border-border">
+            <Calendar size={14} className="text-muted-foreground" />
+            <span className="text-[9px] font-mono text-muted-foreground uppercase">Filtrar por fecha (Próximamente)</span>
+        </div>
+      </div>
+
+      {/* TABLA DE VENTAS */}
+      <div className="border border-border bg-background overflow-hidden">
+        <table className="table-industrial">
+          <thead>
+            <tr>
+              <th>Factura</th>
+              <th>Fecha/Hora</th>
+              <th>Cliente</th>
+              <th>Método_Pago</th>
+              <th>Total</th>
+              <th>Saldo</th>
+              <th>Estado</th>
+              <th className="text-right">Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={8} className="text-center py-20"><Loader2 className="animate-spin mx-auto text-green-600" /></td></tr>
+            ) : ventas.length === 0 ? (
+              <tr><td colSpan={8} className="text-center py-20 text-muted-foreground font-mono text-xs">NO SE ENCONTRARON REGISTROS</td></tr>
+            ) : (
+              ventas.map((v) => {
+                const tieneEfectivo = v.pagos.some((p: any) => p.metodo_pago === 'efectivo');
+                const tieneTransf = v.pagos.some((p: any) => p.metodo_pago === 'transferencia');
+                
+                return (
+                  <tr key={v.id} className="hover:bg-muted/50 transition-colors">
+                    <td className="font-bold text-green-600">#{v.consecutivo.toString().padStart(6, '0')}</td>
+                    <td className="text-[10px]">{new Date(v.creado_at).toLocaleString()}</td>
+                    <td className="uppercase">
+                        <div className="flex flex-col">
+                            <span className="font-bold text-[10px]">{v.clientes?.nombre}</span>
+                            <span className="text-[9px] text-muted-foreground">{v.clientes?.numero_documento}</span>
+                        </div>
+                    </td>
+                    <td>
+                      <div className="flex gap-1">
+                        <span title="Efectivo">{tieneEfectivo && <Banknote size={14} className="text-green-500" />}</span>
+                        <span title="Transferencia">{tieneTransf && <CreditCard size={14} className="text-blue-500" />}</span>
+                        {tieneEfectivo && tieneTransf && <span className="text-[9px] font-mono text-slate-500 underline decoration-dotted">MIXTO</span>}
+                      </div>
+                    </td>
+                    <td className="font-mono font-bold">${v.total_venta.toLocaleString()}</td>
+                    <td className={cn("font-mono", v.saldo_pendiente > 0 ? "text-red-500 font-bold" : "text-muted-foreground")}>
+                      ${v.saldo_pendiente.toLocaleString()}
+                    </td>
+                    <td>
+                      <span className={cn(
+                        "text-[9px] px-2 py-0.5 font-bold uppercase",
+                        v.estado === 'pagada' ? "bg-green-500/10 text-green-500" : 
+                        v.estado === 'abono_parcial' ? "bg-yellow-500/10 text-yellow-500" : "bg-red-500/10 text-red-500"
+                      )}>
+                        {v.estado === 'abono_parcial' ? 'CON DEUDA' : v.estado}
+                      </span>
+                    </td>
+                    <td className="text-right">
+                      <button 
+                        onClick={() => preparePrint(v)}
+                        className="p-2 hover:bg-green-600 hover:text-slate-950 transition-colors border border-border"
+                        title="Re-imprimir Factura"
+                      >
+                        <Printer size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* PAGINACIÓN */}
+      <div className="flex justify-between items-center font-mono text-[10px] text-muted-foreground uppercase">
+        <span>Mostrando {ventas.length} de {totalCount} facturas</span>
+        <div className="flex gap-2">
+          <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="p-2 border border-border hover:bg-muted disabled:opacity-20"><ChevronLeft size={16} /></button>
+          <div className="px-4 flex items-center border border-border bg-muted">PÁGINA {currentPage}</div>
+          <button disabled={currentPage * ITEMS_PER_PAGE >= totalCount} onClick={() => setCurrentPage(p => p + 1)} className="p-2 border border-border hover:bg-muted disabled:opacity-20"><ChevronRight size={16} /></button>
+        </div>
+      </div>
+
+      {/* TICKET INVISIBLE PARA RE-IMPRESIÓN */}
+      <div className="hidden">
+        {printData && (
+          <TicketPOS 
+            ref={ticketRef}
+            venta={printData.venta}
+            items={printData.items}
+            pagos={printData.pagos}
+            cliente={printData.cliente}
+            cambio={printData.cambio}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Icono auxiliar no importado
+function RotateCcw({ size }: { size: number }) {
+    return <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+}

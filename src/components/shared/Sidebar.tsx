@@ -22,6 +22,7 @@ const menuItems = [
     items: [
       { name: "Inicio", icon: LayoutDashboard, href: "/dashboard/inicio" },
       { name: "Punto de Venta", icon: ShoppingCart, href: "/dashboard/pos" },
+      { name: "Historial Ventas", icon: History, href: "/dashboard/ventas" },
     ]
   },
   { 
@@ -36,6 +37,7 @@ const menuItems = [
     group: "Administración", 
     items: [
       { name: "Caja y Finanzas", icon: Wallet, href: "/dashboard/caja" },
+      { name: "Devoluciones", icon: History, href: "/dashboard/devoluciones"},
       { name: "Clientes", icon: Users, href: "/dashboard/clientes" },
     ]
   }
@@ -49,7 +51,7 @@ export function Sidebar() {
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
-    router.push("/auth/login");
+    router.push("/login");
   };
 
   return (

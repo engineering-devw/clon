@@ -125,15 +125,26 @@ export default function POSPage() {
     try {
       const saldoPendiente = Math.max(0, totalFinal - totalRecibido);
       const { data: venta, error: vErr } = await supabase.from("ventas").insert({
-        cliente_id: selectedCliente?.id, sesion_caja_id: activeSession.id, total_venta: totalFinal,
-        monto_pagado: totalRecibido, saldo_pendiente: saldoPendiente, estado: saldoPendiente > 0 ? "abono_parcial" : "pagada"
+        cliente_id: selectedCliente?.id,
+        sesion_caja_id: activeSession.id,
+        total_venta: totalFinal,
+        monto_pagado: totalRecibido,
+        saldo_pendiente: saldoPendiente,
+        estado: saldoPendiente > 0 ? "abono_parcial" : "pagada",
+        descuento_global: descuentoGlobal
       }).select().single();
       if (vErr) throw vErr;
 
       await supabase.from("venta_items").insert(cart.map(i => ({
-        venta_id: venta.id, producto_id: i.id, cantidad: i.cantidad,
+        venta_id: venta.id,
+        producto_id: i.id,
+        nombre_snapshot: i.nombre,
+        cantidad: i.cantidad,
         precio_unitario: i.precio_venta * (1 - i.descuento_porc / 100),
-        precio_costo_snapshot: i.precio_costo, subtotal: (i.precio_venta * (1 - i.descuento_porc / 100)) * i.cantidad
+        precio_costo_snapshot: i.precio_venta,
+        descuento_porc: i.descuento_porc,
+        subtotal: (i.precio_venta * (1 - i.descuento_porc / 100)) * i.cantidad,
+
       })));
 
       const pagosToInsert = [];

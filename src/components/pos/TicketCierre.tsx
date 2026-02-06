@@ -25,7 +25,11 @@ export const TicketCierre = React.forwardRef<HTMLDivElement, TicketCierreProps>(
           <p>APERTURA: {new Date(session?.fecha_apertura).toLocaleString()}</p>
           <p>CIERRE: {new Date().toLocaleString()}</p>
         </div>
-
+        {/* Dentro del Ticket de Cierre */}
+        <div className="flex justify-between text-red-700">
+          <span>(-) DEVOLUCIONES:</span>
+          <span>-${(resumen.devoluciones_efectivo + resumen.devoluciones_transferencia).toLocaleString()}</span>
+        </div>
         {/* FLUJO DE EFECTIVO */}
         <div className="border-t border-black pt-2 mb-2">
           <p className="font-bold border-b border-black inline-block">01. FLUJO_EFECTIVO</p>
