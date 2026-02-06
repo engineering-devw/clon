@@ -10,7 +10,8 @@ import {
   Wallet, 
   Truck, 
   History,
-  LogOut
+  LogOut,
+  Scroll
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -39,6 +40,7 @@ const menuItems = [
       { name: "Caja y Finanzas", icon: Wallet, href: "/dashboard/caja" },
       { name: "Devoluciones", icon: History, href: "/dashboard/devoluciones"},
       { name: "Clientes", icon: Users, href: "/dashboard/clientes" },
+      
     ]
   }
 ];
