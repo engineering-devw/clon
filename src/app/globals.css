@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
+@theme {
+  /* Mapeamos los colores a variables CSS dinámicas */
+  --color-background: var(--bg-app);
+  --color-foreground: var(--fg-app);
+  --color-border: var(--border-app);
+  
+  --color-primary: var(--green-600);
+  --color-primary-foreground: var(--green-50);
+  
+  /* Muted se adapta según el modo */
+  --color-muted: var(--bg-muted);
+  --color-muted-foreground: var(--fg-muted);
+
+  /* Estética Industrial: 0 redondeo constante */
+  --radius-lg: 0px;
+  --radius-md: 0px;
+  --radius-sm: 0px;
+
+  /* Fuentes Mono */
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* 1. MODO CLARO (Default) */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-app: #f8fafc; /* slate-50 */
+  --fg-app: #0f172a; /* slate-900 */
+  --border-app: #cbd5e1; /* slate-300 */
+  --bg-muted: #f1f5f9; /* slate-100 */
+  --fg-muted: #64748b; /* slate-500 */
+  
+  --green-600: #16a34a; 
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* 2. MODO OSCURO */
+.dark {
+  --bg-app: #020617; /* slate-950 */
+  --fg-app: #f8fafc; /* slate-50 */
+  --border-app: #1e293b; /* slate-800 */
+  --bg-muted: #0f172a; /* slate-900 */
+  --fg-muted: #94a3b8; /* slate-400 */
+  
+  --green-600: #22c55e; /* Un verde un poco más brillante para modo oscuro */
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    @apply bg-background text-foreground antialiased transition-colors duration-200;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  /* Forzamos bordes rectos globalmente */
+  *, ::before, ::after {
+    border-radius: 0px !important;
+    border-color: var(--border-app);
+  }
+
+  input, button, select, textarea {
+    @apply bg-background border border-border px-3 py-2 outline-none focus:border-primary transition-colors;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* 3. TABLAS INDUSTRIALES DINÁMICAS */
+.table-industrial {
+  @apply w-full text-left border-collapse bg-background;
+}
+
+.table-industrial th {
+  @apply p-2 border border-border text-xs uppercase tracking-wider font-mono bg-muted text-muted-foreground;
+}
+
+.table-industrial td {
+  @apply p-2 border border-border text-sm font-mono text-foreground;
+}
+
+/* Scrollbar Industrial */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  @apply bg-background;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-muted border border-border;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-border;
 }
