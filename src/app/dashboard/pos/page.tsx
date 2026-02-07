@@ -117,18 +117,20 @@ export default function POSPage() {
 
   const handleProcessSale = async () => {
     if (!activeSession) return toast.error("ABRA CAJA PRIMERO");
-    const totalRecibido = montoEfectivo + montoTransferencia;
-    if (tipoOperacion === "PAGO_TOTAL" && totalRecibido < totalFinal) return toast.error("MONTO INSUFICIENTE");
+    const efectivoReal = Number(montoEfectivo) || 0;
+    const transferenciaReal = Number(montoTransferencia)|| 0;
+    const dineroTotalRecibido = efectivoReal + transferenciaReal;
+    if (tipoOperacion === "PAGO_TOTAL" && dineroTotalRecibido < totalFinal) return toast.error("EL DINERO RECIBIDO ES MENOR AL TOTAL");
     if ((metodoPago === "TRANSFERENCIA" || metodoPago === "MIXTO") && !bancoDestino) return toast.error("SELECCIONE BANCO");
 
     setLoading(true);
     try {
-      const saldoPendiente = Math.max(0, totalFinal - totalRecibido);
+      const saldoPendiente = Math.max(0, totalFinal - dineroTotalRecibido);
       const { data: venta, error: vErr } = await supabase.from("ventas").insert({
         cliente_id: selectedCliente?.id,
         sesion_caja_id: activeSession.id,
         total_venta: totalFinal,
-        monto_pagado: totalRecibido,
+        monto_pagado: dineroTotalRecibido,
         saldo_pendiente: saldoPendiente,
         estado: saldoPendiente > 0 ? "abono_parcial" : "pagada",
         descuento_global: descuentoGlobal
@@ -148,8 +150,16 @@ export default function POSPage() {
       })));
 
       const pagosToInsert = [];
-      if (montoEfectivo > 0) pagosToInsert.push({ venta_id: venta.id, sesion_caja_id: activeSession.id, monto: montoEfectivo, metodo_pago: "efectivo", tipo_pago: tipoOperacion === "ABONO" ? "abono" : "venta" });
-      if (montoTransferencia > 0) pagosToInsert.push({ venta_id: venta.id, sesion_caja_id: activeSession.id, monto: montoTransferencia, metodo_pago: "transferencia", banco_destino: bancoDestino, tipo_pago: tipoOperacion === "ABONO" ? "abono" : "venta" });
+      if (efectivoReal > 0) pagosToInsert.push({ 
+      venta_id: venta.id,
+      sesion_caja_id: activeSession.id,
+      monto: efectivoReal,
+      metodo_pago: "efectivo", tipo_pago: tipoOperacion === "ABONO" ? "abono" : "venta"});
+    
+      if (transferenciaReal > 0) pagosToInsert.push({
+      venta_id: venta.id, 
+      sesion_caja_id: activeSession.id, 
+      monto: transferenciaReal, metodo_pago: "transferencia", banco_destino: bancoDestino, tipo_pago: tipoOperacion === "ABONO" ? "abono" : "venta" });
       await supabase.from("pagos").insert(pagosToInsert);
 
       const infoTicket = {

@@ -17,45 +17,55 @@ export default function CajaPage() {
   const ticketCierreRef = useRef<HTMLDivElement>(null);
   const [ticketData, setTicketData] = useState<any>(null);
   const [bancosBreakdown, setBancosBreakdown] = useState<any[]>([]);
+  
   const handlePrintCierre = useReactToPrint({
     contentRef: ticketCierreRef,
     documentTitle: "Arqueo_Caja",
   });
-  const fetchBancosBreakdown = async () => {
-    const { data } = await supabase
-      .from("pagos")
-      .select("banco_destino, monto")
-      .eq("sesion_caja_id", activeSession.id)
-      .eq("metodo_pago", "transferencia");
-    
-    const totals = data?.reduce((acc: any, curr: any) => {
-      acc[curr.banco_destino] = (acc[curr.banco_destino] || 0) + curr.monto;
-      return acc;
-    }, {});
-    
-    setBancosBreakdown(Object.entries(totals || {}).map(([banco, monto]) => ({ banco, monto: monto as number })));
-  };
 
   // Estados de Sesión
   const [activeSession, setActiveSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [resumen, setResumen] = useState({
-    efectivo_ventas: 0,
-    transferencia_ventas: 0,
-    gastos_efectivo: 0,
-    gastos_transferencia: 0,
-    devoluciones_efectivo: 0,
-    devoluciones_transferencia: 0
+  
+  // ESTADO ACTUALIZADO para la nueva estructura
+  const [resumen, setResumen] = useState<any>({
+    ventas: {
+      credito: { cantidad: 0, monto: 0 },
+      efectivo: { cantidad: 0, monto: 0 },
+      transferencia: { cantidad: 0, monto: 0 },
+      total_facturas: 0
+    },
+    devoluciones: {
+      efectivo: { cantidad: 0, monto: 0 },
+      transferencia: { cantidad: 0, monto: 0 },
+      credito: { cantidad: 0, monto: 0 }
+    },
+    recibos_caja: {
+      efectivo: { cantidad: 0, monto: 0 },
+      bancos: []
+    },
+    egresos: {
+      total: 0
+    },
+    compras: {
+      efectivo: { cantidad: 0, monto: 0 },
+      transferencia: { cantidad: 0, monto: 0 },
+      credito: { cantidad: 0, monto: 0 }
+    },
+    arqueo: {
+      efectivo_esperado: 0,
+      bancos_esperado: 0
+    }
   });
+  
   const [movimientos, setMovimientos] = useState<any[]>([]);
 
   // Estados de Modales
   const [showOpenModal, setShowOpenModal] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
-  
 
-  // --- CARGAR DATOS ---
+  // --- CARGAR DATOS ACTUALIZADO ---
   const fetchCajaData = useCallback(async () => {
     setLoading(true);
     try {
@@ -69,23 +79,22 @@ export default function CajaPage() {
       if (session) {
         setActiveSession(session);
         
-        // 2. Obtener Resumen mediante RPC
+        // 2. Obtener Resumen COMPLETO mediante nueva RPC
         const { data: resumenData, error: rpcError } = await supabase
-          .rpc('obtener_resumen_caja', { p_sesion_id: session.id });
+          .rpc('obtener_resumen_completo_caja', { p_sesion_id: session.id });
         
-        if (resumenData && resumenData[0]) {
-            const r = resumenData[0];
-            setResumen({
-                efectivo_ventas: Number(r.efectivo_ventas),
-                transferencia_ventas: Number(r.transferencia_ventas),
-                gastos_efectivo: Number(r.gastos_efectivo),
-                gastos_transferencia: Number(r.gastos_transferencia),
-                devoluciones_efectivo: Number(r.devoluciones_efectivo),
-                devoluciones_transferencia: Number(r.devoluciones_transferencia)
-            });
+        if (resumenData && !rpcError) {
+          setResumen(resumenData);
+          
+          // Extraer bancos para el breakdown
+          if (resumenData.recibos_caja?.bancos) {
+            setBancosBreakdown(resumenData.recibos_caja.bancos);
+          }
+        } else {
+          console.error('Error RPC:', rpcError);
         }
 
-        // 3. Obtener últimos movimientos (Ventas y Gastos mezclados)
+        // 3. Obtener últimos movimientos (Ventas, Gastos y Devoluciones mezclados)
         const { data: pagos } = await supabase
           .from("pagos")
           .select("monto, metodo_pago, creado_at, tipo_pago")
@@ -98,9 +107,16 @@ export default function CajaPage() {
           .eq("sesion_caja_id", session.id)
           .order("creado_at", { ascending: false });
 
+        const { data: devoluciones } = await supabase
+          .from("devoluciones")
+          .select("monto_devuelto, metodo_pago, creado_at, motivo")
+          .eq("sesion_caja_id", session.id)
+          .order("creado_at", { ascending: false });
+
         const combined = [
-          ...(pagos || []).map(p => ({ ...p, categoria: 'INGRESO' })),
-          ...(gastos || []).map(g => ({ ...g, categoria: 'EGRESO', tipo_pago: g.tipo }))
+          ...(pagos || []).map(p => ({ ...p, categoria: 'INGRESO', monto: p.monto })),
+          ...(gastos || []).map(g => ({ ...g, categoria: 'EGRESO', tipo_pago: g.tipo, monto: g.monto })),
+          ...(devoluciones || []).map(d => ({ ...d, categoria: 'EGRESO', tipo_pago: 'DEVOLUCION', monto: d.monto_devuelto }))
         ].sort((a, b) => new Date(b.creado_at).getTime() - new Date(a.creado_at).getTime());
 
         setMovimientos(combined.slice(0, 10));
@@ -151,22 +167,22 @@ export default function CajaPage() {
     }
   };
 
-   const handleCloseCaja = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleCloseCaja = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const contadoEfectivo = parseFloat(formData.get("efectivo") as string);
     const contadoTransf = parseFloat(formData.get("transferencia") as string);
     const obs = formData.get("obs") as string;
 
-    const totalEsperado = (activeSession?.monto_apertura || 0) + resumen.efectivo_ventas + resumen.transferencia_ventas - (resumen.gastos_efectivo + resumen.gastos_transferencia);
+    const totalEsperado = saldoEsperadoEfectivo + saldoEsperadoTransferencia;
     const totalContado = contadoEfectivo + contadoTransf;
 
     const { error } = await supabase.from("sesiones_caja").update({
       estado: "cerrada",
       fecha_cierre: new Date().toISOString(),
-      total_ventas_efectivo: resumen.efectivo_ventas,
-      total_ventas_transferencia: resumen.transferencia_ventas,
-      total_gastos: resumen.gastos_efectivo + resumen.gastos_transferencia,
+      total_ventas_efectivo: resumen.ventas.efectivo.monto,
+      total_ventas_transferencia: resumen.ventas.transferencia.monto,
+      total_gastos: resumen.egresos.total,
       monto_cierre_efectivo: contadoEfectivo,
       monto_cierre_transferencia: contadoTransf,
       diferencia_arqueo: totalContado - totalEsperado,
@@ -179,9 +195,8 @@ export default function CajaPage() {
       // Preparar ticket y disparar
       setTicketData({
         session: activeSession,
-        resumen,
-        conteoFisico: { efectivo: contadoEfectivo, transferencia: contadoTransf },
-        bancos: bancosBreakdown
+        resumen: resumen,
+        conteoFisico: { efectivo: contadoEfectivo, transferencia: contadoTransf }
       });
 
       setTimeout(() => {
@@ -193,12 +208,21 @@ export default function CajaPage() {
     }
   };
 
-  // Cálculos rápidos
-  const saldoEsperadoEfectivo =
-  (activeSession?.monto_apertura || 0) +
-  resumen.efectivo_ventas - resumen.gastos_efectivo - resumen.devoluciones_efectivo;
-  const saldoEsperadoTransferencia =
-  resumen.transferencia_ventas - resumen.gastos_transferencia - resumen.devoluciones_transferencia;
+  // Cálculos rápidos ACTUALIZADOS
+  const saldoEsperadoEfectivo = resumen?.arqueo?.efectivo_esperado || 0;
+  const saldoEsperadoTransferencia = resumen?.arqueo?.bancos_esperado || 0;
+  const totalDineroRealEntrante =
+  (resumen?.recibos_caja?.efectivo?.monto || 0)+
+  (resumen?.recibos_caja?.bancos?.reduce((acc: number, b: any) => acc + b.monto, 0) || 0);
+
+  const totalVentasBrutas = 
+    (resumen?.ventas?.efectivo?.monto || 0) + 
+    (resumen?.ventas?.transferencia?.monto || 0) + 
+    (resumen?.ventas?.credito?.monto || 0);
+  const totalEgresos = 
+    (resumen?.egresos?.total || 0) + 
+    (resumen?.compras?.efectivo?.monto || 0) + 
+    (resumen?.compras?.transferencia?.monto || 0);
 
   if (loading) return <div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-green-600" /></div>;
 
@@ -220,7 +244,7 @@ export default function CajaPage() {
             <button onClick={() => setShowExpenseModal(true)} className="bg-muted border border-border px-4 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-red-500/10 hover:text-red-500 transition-colors">
               <MinusCircle size={14} /> REGISTRAR_GASTO
             </button>
-            <button onClick={() => {fetchBancosBreakdown(); setShowCloseModal(true); }} className="bg-slate-100 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-white">
+            <button onClick={() => {setShowCloseModal(true); }} className="bg-slate-100 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-white">
               <Lock size={14} /> CERRAR_CAJA_DIARIA
             </button>
           </div>
@@ -237,11 +261,11 @@ export default function CajaPage() {
             </div>
             <div className="bg-muted border border-border p-6">
               <span className="text-[10px] font-mono text-muted-foreground uppercase block mb-2 text-green-500">Ventas Totales</span>
-              <span className="text-xl font-mono font-bold text-green-500">+${(resumen.efectivo_ventas + resumen.transferencia_ventas).toLocaleString()}</span>
+              <span className="text-xl font-mono font-bold text-green-500">+${totalDineroRealEntrante.toLocaleString()}</span>
             </div>
             <div className="bg-muted border border-border p-6">
               <span className="text-[10px] font-mono text-muted-foreground uppercase block mb-2 text-red-500">Gastos/Salidas</span>
-              <span className="text-xl font-mono font-bold text-red-500">-${(resumen.gastos_efectivo + resumen.gastos_transferencia).toLocaleString()}</span>
+              <span className="text-xl font-mono font-bold text-red-500">-${totalEgresos.toLocaleString()}</span>
             </div>
             <div className="bg-green-600 border border-green-700 p-6">
               <span className="text-[10px] font-mono text-slate-900 font-bold uppercase block mb-2">Efectivo en Caja</span>
@@ -383,7 +407,17 @@ export default function CajaPage() {
           </form>
         </div>
       )}
-      <div className="hidden">{ticketData && (<TicketCierre ref={ticketCierreRef}session={ticketData.session}resumen={ticketData.resumen}conteoFisico={ticketData.conteoFisico}bancos={ticketData.bancos}/>)}</div>
+      
+      <div className="hidden">
+        {ticketData && (
+          <TicketCierre 
+            ref={ticketCierreRef}
+            session={ticketData.session}
+            resumen={ticketData.resumen}
+            conteoFisico={ticketData.conteoFisico}
+          />
+        )}
+      </div>
     </div>
   );
 }
