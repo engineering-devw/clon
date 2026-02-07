@@ -1,9 +1,8 @@
 "use client";
-
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { 
-  Wallet, PlusCircle, MinusCircle, Lock, Unlock, 
+import {
+  Wallet, PlusCircle, MinusCircle, Lock, Unlock,
   ArrowDownCircle, ArrowUpCircle, Loader2, Receipt, AlertTriangle
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,7 +16,7 @@ export default function CajaPage() {
   const ticketCierreRef = useRef<HTMLDivElement>(null);
   const [ticketData, setTicketData] = useState<any>(null);
   const [bancosBreakdown, setBancosBreakdown] = useState<any[]>([]);
-  
+
   const handlePrintCierre = useReactToPrint({
     contentRef: ticketCierreRef,
     documentTitle: "Arqueo_Caja",
@@ -26,38 +25,37 @@ export default function CajaPage() {
   // Estados de Sesión
   const [activeSession, setActiveSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  
-  // ESTADO ACTUALIZADO para la nueva estructura
+
+  // ESTADO ACTUALIZADO para la nueva estructura de la RPC
   const [resumen, setResumen] = useState<any>({
-    ventas: {
-      credito: { cantidad: 0, monto: 0 },
+    ingresos_reales: {
       efectivo: { cantidad: 0, monto: 0 },
-      transferencia: { cantidad: 0, monto: 0 },
-      total_facturas: 0
+      transferencia: { cantidad: 0, monto: 0, detalle_bancos: [] },
+      total_entrante: 0
+    },
+    ventas: {
+      total_facturas: 0,
+      total_ventas_brutas: 0,
+      total_pagado: 0,
+      total_pendiente: 0,
+      ventas_completas_efectivo: 0,
+      ventas_completas_transferencia: 0
     },
     devoluciones: {
       efectivo: { cantidad: 0, monto: 0 },
       transferencia: { cantidad: 0, monto: 0 },
-      credito: { cantidad: 0, monto: 0 }
-    },
-    recibos_caja: {
-      efectivo: { cantidad: 0, monto: 0 },
-      bancos: []
+      credito_cliente: { cantidad: 0, monto: 0 },
+      total_devoluciones_reales: 0
     },
     egresos: {
-      total: 0
-    },
-    compras: {
-      efectivo: { cantidad: 0, monto: 0 },
-      transferencia: { cantidad: 0, monto: 0 },
-      credito: { cantidad: 0, monto: 0 }
+      total_gastos_compras: 0
     },
     arqueo: {
       efectivo_esperado: 0,
       bancos_esperado: 0
     }
   });
-  
+
   const [movimientos, setMovimientos] = useState<any[]>([]);
 
   // Estados de Modales
@@ -78,23 +76,23 @@ export default function CajaPage() {
 
       if (session) {
         setActiveSession(session);
-        
-        // 2. Obtener Resumen COMPLETO mediante nueva RPC
+
+        // 2. Obtener Resumen COMPLETO mediante la nueva RPC
         const { data: resumenData, error: rpcError } = await supabase
           .rpc('obtener_resumen_completo_caja', { p_sesion_id: session.id });
-        
+
         if (resumenData && !rpcError) {
           setResumen(resumenData);
-          
-          // Extraer bancos para el breakdown
-          if (resumenData.recibos_caja?.bancos) {
-            setBancosBreakdown(resumenData.recibos_caja.bancos);
+
+          // Extraer breakdown de bancos (ahora está en ingresos_reales.transferencia.detalle_bancos)
+          if (resumenData.ingresos_reales?.transferencia?.detalle_bancos) {
+            setBancosBreakdown(resumenData.ingresos_reales.transferencia.detalle_bancos);
           }
         } else {
           console.error('Error RPC:', rpcError);
         }
 
-        // 3. Obtener últimos movimientos (Ventas, Gastos y Devoluciones mezclados)
+        // 3. Obtener últimos movimientos (sin cambios)
         const { data: pagos } = await supabase
           .from("pagos")
           .select("monto, metodo_pago, creado_at, tipo_pago")
@@ -133,7 +131,6 @@ export default function CajaPage() {
   useEffect(() => { fetchCajaData(); }, [fetchCajaData]);
 
   // --- ACCIONES ---
-
   const handleOpenCaja = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const monto = new FormData(e.currentTarget).get("monto");
@@ -180,9 +177,9 @@ export default function CajaPage() {
     const { error } = await supabase.from("sesiones_caja").update({
       estado: "cerrada",
       fecha_cierre: new Date().toISOString(),
-      total_ventas_efectivo: resumen.ventas.efectivo.monto,
-      total_ventas_transferencia: resumen.ventas.transferencia.monto,
-      total_gastos: resumen.egresos.total,
+      total_ventas_efectivo: resumen.ingresos_reales.efectivo.monto,
+      total_ventas_transferencia: resumen.ingresos_reales.transferencia.monto,
+      total_gastos: resumen.egresos.total_gastos_compras,
       monto_cierre_efectivo: contadoEfectivo,
       monto_cierre_transferencia: contadoTransf,
       diferencia_arqueo: totalContado - totalEsperado,
@@ -208,21 +205,15 @@ export default function CajaPage() {
     }
   };
 
-  // Cálculos rápidos ACTUALIZADOS
+  // Cálculos rápidos ACTUALIZADOS con la nueva estructura
   const saldoEsperadoEfectivo = resumen?.arqueo?.efectivo_esperado || 0;
   const saldoEsperadoTransferencia = resumen?.arqueo?.bancos_esperado || 0;
-  const totalDineroRealEntrante =
-  (resumen?.recibos_caja?.efectivo?.monto || 0)+
-  (resumen?.recibos_caja?.bancos?.reduce((acc: number, b: any) => acc + b.monto, 0) || 0);
 
-  const totalVentasBrutas = 
-    (resumen?.ventas?.efectivo?.monto || 0) + 
-    (resumen?.ventas?.transferencia?.monto || 0) + 
-    (resumen?.ventas?.credito?.monto || 0);
-  const totalEgresos = 
-    (resumen?.egresos?.total || 0) + 
-    (resumen?.compras?.efectivo?.monto || 0) + 
-    (resumen?.compras?.transferencia?.monto || 0);
+  const totalDineroRealEntrante = resumen?.ingresos_reales?.total_entrante || 0;
+
+  const totalVentasBrutas = resumen?.ventas?.total_ventas_brutas || 0;
+
+  const totalEgresos = resumen?.egresos?.total_gastos_compras || 0;
 
   if (loading) return <div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-green-600" /></div>;
 
@@ -244,7 +235,7 @@ export default function CajaPage() {
             <button onClick={() => setShowExpenseModal(true)} className="bg-muted border border-border px-4 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-red-500/10 hover:text-red-500 transition-colors">
               <MinusCircle size={14} /> REGISTRAR_GASTO
             </button>
-            <button onClick={() => {setShowCloseModal(true); }} className="bg-slate-100 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-white">
+            <button onClick={() => { setShowCloseModal(true); }} className="bg-slate-100 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-white">
               <Lock size={14} /> CERRAR_CAJA_DIARIA
             </button>
           </div>
@@ -374,7 +365,7 @@ export default function CajaPage() {
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <form onSubmit={handleCloseCaja} className="bg-background border border-border w-full max-w-md p-6 space-y-6">
             <h2 className="text-sm font-mono font-bold uppercase border-b border-border pb-2">Arqueo_y_Cierre_de_Caja</h2>
-            
+
             <div className="grid grid-cols-2 gap-4 bg-muted/50 p-4 border border-border">
               <div>
                 <span className="text-[9px] font-mono text-muted-foreground uppercase">Esperado Efectivo</span>
@@ -407,10 +398,10 @@ export default function CajaPage() {
           </form>
         </div>
       )}
-      
+
       <div className="hidden">
         {ticketData && (
-          <TicketCierre 
+          <TicketCierre
             ref={ticketCierreRef}
             session={ticketData.session}
             resumen={ticketData.resumen}
