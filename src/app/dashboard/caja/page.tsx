@@ -28,18 +28,12 @@ export default function CajaPage() {
 
   // ESTADO ACTUALIZADO para la nueva estructura de la RPC
   const [resumen, setResumen] = useState<any>({
-    ingresos_reales: {
-      efectivo: { cantidad: 0, monto: 0 },
-      transferencia: { cantidad: 0, monto: 0, detalle_bancos: [] },
-      total_entrante: 0
-    },
     ventas: {
-      total_facturas: 0,
+      credito: { cantidad: 0, monto: 0 },
+      efectivo: { cantidad: 0, monto: 0 },
+      transferencia: { cantidad: 0, monto: 0 },
       total_ventas_brutas: 0,
-      total_pagado: 0,
-      total_pendiente: 0,
-      ventas_completas_efectivo: 0,
-      ventas_completas_transferencia: 0
+      total_facturas: 0
     },
     devoluciones: {
       efectivo: { cantidad: 0, monto: 0 },
@@ -47,8 +41,21 @@ export default function CajaPage() {
       credito_cliente: { cantidad: 0, monto: 0 },
       total_devoluciones_reales: 0
     },
+    recibos_caja: {
+      efectivo: { cantidad: 0, monto: 0 },
+      transferencia: { cantidad: 0, monto: 0 },
+      detalle_bancos: [],
+      total_recibos: 0
+    },
     egresos: {
-      total_gastos_compras: 0
+      total_gastos: 0
+    },
+    compras: {
+      efectivo: { cantidad: 0, monto: 0 },
+      transferencia: { cantidad: 0, monto: 0 },
+      credito: { cantidad: 0, monto: 0 },
+      total_compras: 0,
+      total_pendiente: 0
     },
     arqueo: {
       efectivo_esperado: 0,
@@ -81,18 +88,20 @@ export default function CajaPage() {
         const { data: resumenData, error: rpcError } = await supabase
           .rpc('obtener_resumen_completo_caja', { p_sesion_id: session.id });
 
-        if (resumenData && !rpcError) {
+        if (rpcError) {
+          console.error('Error RPC detallado:', rpcError);
+          toast.error("Error al cargar resumen de caja");
+        } else if (resumenData) {
+          console.log('Resumen RPC:', resumenData); // Para debug
           setResumen(resumenData);
 
-          // Extraer breakdown de bancos (ahora está en ingresos_reales.transferencia.detalle_bancos)
-          if (resumenData.ingresos_reales?.transferencia?.detalle_bancos) {
-            setBancosBreakdown(resumenData.ingresos_reales.transferencia.detalle_bancos);
+          // Extraer bancos
+          if (resumenData.recibos_caja?.detalle_bancos) {
+            setBancosBreakdown(resumenData.recibos_caja.detalle_bancos);
           }
-        } else {
-          console.error('Error RPC:', rpcError);
         }
 
-        // 3. Obtener últimos movimientos (sin cambios)
+         // 3. Obtener últimos movimientos (CORREGIDO y MEJORADO)
         const { data: pagos } = await supabase
           .from("pagos")
           .select("monto, metodo_pago, creado_at, tipo_pago")
@@ -111,10 +120,48 @@ export default function CajaPage() {
           .eq("sesion_caja_id", session.id)
           .order("creado_at", { ascending: false });
 
+        const { data: comprasData } = await supabase
+          .from("compras")
+          .select("total_compra, metodo_pago, creado_at, numero_factura_proveedor")
+          .eq("sesion_caja_id", session.id)
+          .order("creado_at", { ascending: false });
+
+        const { data: devolucionesCompras } = await supabase
+          .from("devoluciones_compras")
+          .select("monto_devuelto, metodo_pago, creado_at, motivo")
+          .eq("sesion_caja_id", session.id)
+          .order("creado_at", { ascending: false });
+
         const combined = [
-          ...(pagos || []).map(p => ({ ...p, categoria: 'INGRESO', monto: p.monto })),
-          ...(gastos || []).map(g => ({ ...g, categoria: 'EGRESO', tipo_pago: g.tipo, monto: g.monto })),
-          ...(devoluciones || []).map(d => ({ ...d, categoria: 'EGRESO', tipo_pago: 'DEVOLUCION', monto: d.monto_devuelto }))
+          ...(pagos || []).map(p => ({ 
+            ...p, 
+            categoria: 'INGRESO', 
+            monto: p.monto 
+          })),
+          ...(gastos || []).map(g => ({ 
+            ...g, 
+            categoria: 'EGRESO', 
+            monto: g.monto 
+          })),
+          ...(devoluciones || []).map(d => ({ 
+            ...d, 
+            categoria: 'EGRESO', 
+            tipo_pago: 'DEVOLUCION CLIENTE', 
+            monto: d.monto_devuelto 
+          })),
+          ...(comprasData || []).map(c => ({ 
+            ...c, 
+            categoria: 'EGRESO', 
+            tipo_pago: 'COMPRA', 
+            monto: c.total_compra,
+            motivo: c.numero_factura_proveedor || 'COMPRA MERCANCÍA'
+          })),
+          ...(devolucionesCompras || []).map(dc => ({ 
+            ...dc, 
+            categoria: 'INGRESO', 
+            tipo_pago: 'DEVOLUCION PROVEEDOR', 
+            monto: dc.monto_devuelto 
+          }))
         ].sort((a, b) => new Date(b.creado_at).getTime() - new Date(a.creado_at).getTime());
 
         setMovimientos(combined.slice(0, 10));
@@ -171,25 +218,37 @@ export default function CajaPage() {
     const contadoTransf = parseFloat(formData.get("transferencia") as string);
     const obs = formData.get("obs") as string;
 
-    const totalEsperado = saldoEsperadoEfectivo + saldoEsperadoTransferencia;
-    const totalContado = contadoEfectivo + contadoTransf;
+    // Cálculos de diferencia usando RPC para validación contable precisa
+    const esperadoEfectivo = Number(resumen?.arqueo?.efectivo_esperado || 0);
+    const esperadoTransferencia = Number(resumen?.arqueo?.bancos_esperado || 0);
+    const diferenciaEfectivo = contadoEfectivo - esperadoEfectivo;
+    const diferenciaTransferencia = contadoTransf - esperadoTransferencia;
+    const diferenciaTotal = diferenciaEfectivo + diferenciaTransferencia;
+
+    // Validaciones contables: Evitan errores comunes en POS (ej: conteo negativo o descuadres grandes)
+    if (contadoEfectivo < 0 || contadoTransf < 0) {
+      return toast.error("VALIDACIÓN CONTABLE: Montos contados no pueden ser negativos.");
+    }
+    if (Math.abs(diferenciaTotal) > 100000) { // Umbral ajustable: Alerta para diferencias extremas (posible error en devoluciones o pagos)
+      return toast.warning("VALIDACIÓN CONTABLE: Diferencia extrema detectada. Verifica transacciones (incluyendo devoluciones a clientes/proveedores en efectivo/transferencia).");
+    }
 
     const { error } = await supabase.from("sesiones_caja").update({
       estado: "cerrada",
       fecha_cierre: new Date().toISOString(),
-      total_ventas_efectivo: resumen.ingresos_reales.efectivo.monto,
-      total_ventas_transferencia: resumen.ingresos_reales.transferencia.monto,
-      total_gastos: resumen.egresos.total_gastos_compras,
+      total_ventas_efectivo: resumen.recibos_caja.efectivo.monto,
+      total_ventas_transferencia: resumen.recibos_caja.transferencia.monto,
+      total_gastos: resumen.egresos.total_gastos,
       monto_cierre_efectivo: contadoEfectivo,
       monto_cierre_transferencia: contadoTransf,
-      diferencia_arqueo: totalContado - totalEsperado,
+      diferencia_arqueo: diferenciaTotal, // Registro contable de diferencia total
       observaciones_cierre: obs
     }).eq("id", activeSession.id);
 
     if (error) {
       toast.error(error.message);
     } else {
-      // Preparar ticket y disparar
+      // Preparar ticket y disparar (usa resumen completo para cuadre exacto)
       setTicketData({
         session: activeSession,
         resumen: resumen,
@@ -209,11 +268,11 @@ export default function CajaPage() {
   const saldoEsperadoEfectivo = resumen?.arqueo?.efectivo_esperado || 0;
   const saldoEsperadoTransferencia = resumen?.arqueo?.bancos_esperado || 0;
 
-  const totalDineroRealEntrante = resumen?.ingresos_reales?.total_entrante || 0;
+  const totalDineroRealEntrante = resumen?.recibos_caja?.total_recibos || 0;
 
   const totalVentasBrutas = resumen?.ventas?.total_ventas_brutas || 0;
 
-  const totalEgresos = resumen?.egresos?.total_gastos_compras || 0;
+  const totalEgresos = resumen?.egresos?.total_gastos || 0;
 
   if (loading) return <div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-green-600" /></div>;
 

@@ -126,7 +126,7 @@ export default function ComprasPage() {
   const guardarCompra = async () => {
     if (!selectedProveedor || itemsCompra.length === 0) return toast.error("DATOS INCOMPLETOS");
     if (!activeSession?.id) {
-        return toast.error("ERROR: No se detectó una sesión de caja activa. Recargue la página.");
+      return toast.error("ERROR: No se detectó una sesión de caja activa. Recargue la página.");
     }
     
     const totalFactura = itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0)
@@ -134,6 +134,11 @@ export default function ComprasPage() {
     setLoading(true);
 
     try {
+      // Determina metodo_pago real: Si crédito pero con abono >0, usa metodo del abono (para RPC conteo egreso)
+      let metodoFinal = metodoPago;
+      if (metodoPago === 'credito' && montoAPagar > 0) {
+        metodoFinal = metodoPagoAbono; // Efectivo/trans del abono
+      }
       
       // 1. Crear Cabecera
       const { data: compra, error: cErr } = await supabase.from("compras").insert({
@@ -142,13 +147,13 @@ export default function ComprasPage() {
         total_compra: totalFactura,
         monto_pagado: montoAPagar,
         saldo_pendiente: saldoDebiendo,
-        metodo_pago: metodoPago,
+        metodo_pago: metodoFinal, // Usar el corregido
         sesion_caja_id: activeSession.id
       }).select().single();
 
       if (cErr) throw cErr;
 
-      // 2. Insertar Items (Esto disparará el Trigger de suma de stock)
+      // 2. Insertar Items (sin cambios)
       await supabase.from("compra_items").insert(
         itemsCompra.map(i => ({
           compra_id: compra.id,
@@ -158,18 +163,6 @@ export default function ComprasPage() {
           subtotal: i.cantidad * i.costo
         }))
       );
-
-      const metodoRealCaja = metodoPago === 'credito' ? metodoPagoAbono : metodoPago;
-      
-      if (montoAPagar > 0) {
-        await supabase.from("gastos_devoluciones").insert({
-            sesion_caja_id: activeSession.id,
-            monto: montoAPagar,
-            motivo: `PAGO COMPRA FACTURA: ${numFactura || 'S/N'}`,
-            tipo: 'compra_mercancia',
-            metodo_pago: metodoRealCaja 
-        });
-      }
 
       toast.success("COMPRA REGISTRADA Y STOCK ACTUALIZADO");
       setShowModal(false);
@@ -182,7 +175,7 @@ export default function ComprasPage() {
       setLoading(false);
     }
   };
-  const handleRegistrarAbono = async () => {
+const handleRegistrarAbono = async () => {
   if (!activeSession) return toast.error("DEBE ABRIR CAJA PARA REGISTRAR SALIDAS");
   if (montoAbonoManual <= 0 || montoAbonoManual > selectedCompraParaAbono.saldo_pendiente) {
     return toast.error("MONTO INVÁLIDO");
@@ -190,7 +183,7 @@ export default function ComprasPage() {
 
   setLoading(true);
   try {
-    // 1. Actualizar la Compra (Restar saldo)
+    // 1. Actualizar la Compra (Restar saldo) – sin cambios
     const nuevoSaldo = selectedCompraParaAbono.saldo_pendiente - montoAbonoManual;
     const { error: cErr } = await supabase
       .from("compras")
@@ -201,17 +194,6 @@ export default function ComprasPage() {
       .eq("id", selectedCompraParaAbono.id);
 
     if (cErr) throw cErr;
-
-    // 2. Registrar el Gasto en Caja
-    const { error: gErr } = await supabase.from("gastos_devoluciones").insert({
-      sesion_caja_id: activeSession.id,
-      monto: montoAbonoManual,
-      motivo: `ABONO A COMPRA: FAC ${selectedCompraParaAbono.numero_factura_proveedor || 'S/N'}`,
-      tipo: 'compra_mercancia',
-      metodo_pago: metodoAbonoManual
-    });
-
-    if (gErr) throw gErr;
 
     toast.success("ABONO REGISTRADO Y DINERO DESCONTADO DE CAJA");
     setSelectedCompraParaAbono(null);

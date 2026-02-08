@@ -12,13 +12,17 @@ import { cn } from "@/lib/utils";
 export default function DevolucionesPage() {
   const supabase = createClient();
   
-  // Estados de Búsqueda
+  // Nuevo: Tipo de devolución
+  const [tipoDevolucion, setTipoDevolucion] = useState<"cliente" | "proveedor">("cliente");
+  
+  // Estados de Búsqueda (adaptado para ambos tipos)
   const [ticketSearch, setTicketSearch] = useState("");
-  const [ventaEncontrada, setVentaEncontrada] = useState<any>(null);
+  const [ventaEncontrada, setVentaEncontrada] = useState<any>(null); // Para clientes
+  const [compraEncontrada, setCompraEncontrada] = useState<any>(null); // Para proveedores
   const [loading, setLoading] = useState(false);
   const [activeSession, setActiveSession] = useState<any>(null);
 
-  // Estados del Modal de Procesamiento
+  // Estados del Modal de Procesamiento (adaptado para ambos)
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [qtyToReturn, setQtyToReturn] = useState(1);
   const [returnStatus, setReturnStatus] = useState<"reingreso_stock" | "dañado">("reingreso_stock");
@@ -43,21 +47,43 @@ export default function DevolucionesPage() {
     if (!ticketSearch) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("ventas")
-        .select("*, clientes(nombre), venta_items(*)")
-        .eq("consecutivo", parseInt(ticketSearch))
-        .single();
-      
-      if (error) throw new Error("Factura no localizada en el sistema.");
-      setVentaEncontrada(data);
+      if (tipoDevolucion === "cliente") {
+        const { data, error } = await supabase
+          .from("ventas")
+          .select("*, clientes(nombre), venta_items(*)")
+          .eq("consecutivo", parseInt(ticketSearch))
+          .single();
+        
+        if (error) throw new Error("Factura no localizada en el sistema.");
+        setVentaEncontrada(data);
+        setCompraEncontrada(null);
+      } else { // proveedor
+        const { data, error } = await supabase
+          .from("compras")
+          .select("*, proveedores(nombre), compra_items(*)")
+          .eq("numero_factura_proveedor", ticketSearch) // Asumiendo que usas 'numero_factura_proveedor' para buscar
+          .single();
+        
+        if (error) throw new Error("Factura de compra no localizada.");
+        setCompraEncontrada(data);
+        setVentaEncontrada(null);
+      }
     } catch (err: any) {
       toast.error(err.message);
       setVentaEncontrada(null);
+      setCompraEncontrada(null);
     } finally {
       setLoading(false);
     }
   };
+
+  const precioUnitario =
+  tipoDevolucion === "cliente"
+    ? selectedItem?.precio_unitario
+    : selectedItem?.precio_costo_unitario;
+
+  const montoAReembolsar =
+    selectedItem ? precioUnitario * qtyToReturn : 0;
 
   const confirmarDevolucion = async () => {
     if (!activeSession) return toast.error("OPERACIÓN BLOQUEADA: No hay una sesión de caja abierta.");
@@ -65,19 +91,32 @@ export default function DevolucionesPage() {
 
     setLoading(true);
     try {
-      // Calcular el valor proporcional de lo que se devuelve
-      const montoAReembolsar = selectedItem.precio_unitario * qtyToReturn;
 
-      const { error } = await supabase.from("devoluciones").insert({
-        venta_id: ventaEncontrada.id,
-        producto_id: selectedItem.producto_id,
-        sesion_caja_id: activeSession.id,
-        cantidad: qtyToReturn,
-        monto_devuelto: montoAReembolsar,
-        metodo_pago: returnMethod,
-        estado_producto: returnStatus,
-        motivo: reason.toUpperCase()
-      });
+      let error;
+
+      if (tipoDevolucion === "cliente") {
+        ({ error } = await supabase.from("devoluciones").insert({
+          venta_id: ventaEncontrada.id,
+          producto_id: selectedItem.producto_id,
+          sesion_caja_id: activeSession.id,
+          cantidad: qtyToReturn,
+          monto_devuelto: montoAReembolsar,
+          metodo_pago: returnMethod,
+          estado_producto: returnStatus,
+          motivo: reason.toUpperCase()
+        }));
+      } else { // proveedor
+        ({ error } = await supabase.from("devoluciones_compras").insert({
+          compra_id: compraEncontrada.id,
+          producto_id: selectedItem.producto_id,
+          sesion_caja_id: activeSession.id,
+          cantidad: qtyToReturn,
+          monto_devuelto: montoAReembolsar,
+          metodo_pago: returnMethod,
+          estado_producto: returnStatus,
+          motivo: reason.toUpperCase()
+        }));
+      }
 
       if (error) throw error;
 
@@ -85,6 +124,7 @@ export default function DevolucionesPage() {
       
       // Limpiar estados y refrescar buscador
       setVentaEncontrada(null);
+      setCompraEncontrada(null);
       setSelectedItem(null);
       setReason("");
       setTicketSearch("");
@@ -107,12 +147,25 @@ export default function DevolucionesPage() {
         </div>
       </div>
 
+      {/* SELECTOR DE TIPO */}
+      <div className="flex gap-2 max-w-md">
+        <select
+          className="bg-background border border-border p-2 text-xs font-mono uppercase"
+          value={tipoDevolucion}
+          onChange={(e) => setTipoDevolucion(e.target.value as "cliente" | "proveedor")}
+        >
+          <option value="cliente">Devolución a Cliente</option>
+          <option value="proveedor">Devolución a Proveedor</option>
+        </select>
+      </div>
+
       {/* BUSCADOR */}
       <div className="flex gap-2 max-w-md bg-muted/30 p-2 border border-border">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
           <input 
-            type="number" placeholder="DIGITE NÚMERO DE FACTURA..." 
+            type="text"  // Cambiado a text para manejar números de factura proveedor (puede ser string)
+            placeholder={tipoDevolucion === "cliente" ? "DIGITE NÚMERO DE FACTURA..." : "DIGITE NÚMERO FACTURA PROVEEDOR..."}
             className="w-full pl-10 bg-background border border-border py-3 text-xs font-mono outline-none focus:border-green-600 transition-colors"
             value={ticketSearch}
             onChange={(e) => setTicketSearch(e.target.value)}
@@ -128,8 +181,8 @@ export default function DevolucionesPage() {
         </button>
       </div>
 
-      {/* RESULTADO DE VENTA */}
-      {ventaEncontrada && (
+      {/* RESULTADO PARA CLIENTE */}
+      {ventaEncontrada && tipoDevolucion === "cliente" && (
         <div className="bg-muted/20 border border-border p-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
           <div className="flex justify-between items-end border-b border-border pb-4">
             <div>
@@ -192,6 +245,76 @@ export default function DevolucionesPage() {
               <p className="text-[10px] font-mono text-yellow-600 font-bold uppercase tracking-widest">Protocolo de Seguridad</p>
               <p className="text-[9px] font-mono text-yellow-700/80 uppercase leading-tight mt-1">
                 La ejecución de una devolución es irreversible. Verifique físicamente el estado de la montura antes de confirmar el reingreso al stock.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RESULTADO PARA PROVEEDOR */}
+      {compraEncontrada && tipoDevolucion === "proveedor" && (
+        <div className="bg-muted/20 border border-border p-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
+          <div className="flex justify-between items-end border-b border-border pb-4">
+            <div>
+              <span className="text-[10px] font-mono text-muted-foreground uppercase">Factura_Compra_Origen</span>
+              <h2 className="text-xl font-mono font-bold text-green-600 tracking-tighter">#{compraEncontrada.numero_factura_proveedor}</h2>
+              <p className="text-xs font-mono font-bold uppercase mt-1">{compraEncontrada.proveedores?.nombre}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-mono text-muted-foreground uppercase">Monto Total Facturado</p>
+              <p className="text-xl font-mono font-bold">${compraEncontrada.total_compra.toLocaleString()}</p>
+              <p className="text-[9px] font-mono text-muted-foreground uppercase mt-1">{new Date(compraEncontrada.creado_at).toLocaleString()}</p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-[10px] font-mono font-bold text-foreground uppercase flex items-center gap-2">
+              <Package size={14} /> Desglose_de_Artículos
+            </h3>
+            <div className="border border-border bg-background overflow-hidden">
+              <table className="table-industrial">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th>Cant_Comprada</th>
+                    <th>Precio_Unitario</th>
+                    <th>Subtotal</th>
+                    <th className="text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compraEncontrada.compra_items.map((item: any) => (
+                    <tr key={item.id} className="hover:bg-muted/50 transition-colors">
+                      <td className="text-[10px] uppercase font-bold text-foreground">
+                        {item.nombre_snapshot || "ARTÍCULO SIN NOMBRE"}
+                      </td>
+                      <td className="font-mono text-xs">{item.cantidad} UND</td>
+                      <td className="font-mono text-xs">${item.precio_costo_unitario.toLocaleString()}</td>
+                      <td className="font-mono text-xs">${item.subtotal.toLocaleString()}</td>
+                      <td className="text-right">
+                        <button 
+                          onClick={() => {
+                            setSelectedItem(item);
+                            setQtyToReturn(1);
+                          }}
+                          className="bg-red-600/10 text-red-600 border border-red-600/20 px-4 py-1.5 text-[9px] font-mono font-bold uppercase hover:bg-red-600 hover:text-white transition-all ml-auto flex items-center gap-2"
+                        >
+                          <RotateCcw size={12} /> Procesar_Devolución
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="bg-yellow-500/10 border border-yellow-500/30 p-4 flex gap-4 items-center">
+            <AlertTriangle size={24} className="text-yellow-500 shrink-0" />
+            <div>
+              <p className="text-[10px] font-mono text-yellow-600 font-bold uppercase tracking-widest">Protocolo de Seguridad</p>
+              <p className="text-[9px] font-mono text-yellow-700/80 uppercase leading-tight mt-1">
+                La ejecución de una devolución es irreversible. Verifique físicamente el estado de la mercancía antes de confirmar el reingreso al stock.
               </p>
             </div>
           </div>
@@ -285,7 +408,7 @@ export default function DevolucionesPage() {
               <div>
                 <p className="text-[9px] font-mono text-slate-400 uppercase">Total Reembolso</p>
                 <p className="text-2xl font-mono font-bold text-white tracking-tighter">
-                  ${(selectedItem.precio_unitario * qtyToReturn).toLocaleString()}
+                  ${montoAReembolsar.toLocaleString()}
                 </p>
               </div>
               <div className="text-right">
