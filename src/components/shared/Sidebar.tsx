@@ -11,7 +11,9 @@ import {
   Truck, 
   History,
   LogOut,
-  Scroll
+  Scroll,
+  FolderClock,
+  CircleDollarSign
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -24,6 +26,7 @@ const menuItems = [
       { name: "Inicio", icon: LayoutDashboard, href: "/dashboard/inicio" },
       { name: "Punto de Venta", icon: ShoppingCart, href: "/dashboard/pos" },
       { name: "Historial Ventas", icon: History, href: "/dashboard/ventas" },
+      { name: "Historial de caja", icon: FolderClock, href: "/dashboard/cierres_caja"}
     ]
   },
   { 
@@ -31,7 +34,7 @@ const menuItems = [
     items: [
       { name: "Productos", icon: Package, href: "/dashboard/inventario" },
       { name: "Proveedores", icon: Truck, href: "/dashboard/proveedores" },
-      { name: "Compras", icon: History, href: "/dashboard/compras" },
+      { name: "Compras", icon: CircleDollarSign, href: "/dashboard/compras" },
     ]
   },
   { 

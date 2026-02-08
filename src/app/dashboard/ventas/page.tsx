@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { 
   Search, Filter, ChevronLeft, ChevronRight, 
   Printer, Loader2, Calendar, User, CreditCard, 
-  Banknote, Layers, ArrowUpRight
+  Banknote, Layers, ArrowUpRight, PlusCircle, X
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,13 @@ export default function HistorialVentasPage() {
   const [printData, setPrintData] = useState<any>(null);
   const ticketRef = useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({ contentRef: ticketRef });
+
+  // Estados para Abono
+  const [showAbonoModal, setShowAbonoModal] = useState(false);
+  const [selectedVentaParaAbono, setSelectedVentaParaAbono] = useState<any>(null);
+  const [montoAbono, setMontoAbono] = useState(0);
+  const [metodoAbono, setMetodoAbono] = useState<"efectivo" | "transferencia">("efectivo");
+  const [activeSession, setActiveSession] = useState<any>(null);
 
   // --- CARGAR VENTAS ---
   const fetchVentas = useCallback(async () => {
@@ -121,6 +128,49 @@ const preparePrint = async (venta: any) => {
     }, 500);
   } catch (err: any) {
     toast.error("Error al preparar ticket: " + err.message);
+  }
+};
+
+// --- LÓGICA DE ABONO ---
+const handleAbonarVenta = async () => {
+  if (montoAbono <= 0 || montoAbono > selectedVentaParaAbono.saldo_pendiente) {
+    return toast.error("MONTO INVÁLIDO");
+  }
+
+  try {
+    // 1. Insertar el pago como abono
+    const { error: pagoErr } = await supabase.from("pagos").insert({
+      venta_id: selectedVentaParaAbono.id,
+      sesion_caja_id: activeSession.id,
+      monto: montoAbono,
+      metodo_pago: metodoAbono,
+      tipo_pago: 'abono',
+      creado_at: new Date().toISOString()
+    });
+
+    if (pagoErr) throw pagoErr;
+
+    // 2. Actualizar saldo pendiente en la venta
+    const nuevoSaldo = selectedVentaParaAbono.saldo_pendiente - montoAbono;
+    const nuevoEstado = nuevoSaldo === 0 ? 'pagada' : 'abono_parcial';
+
+    const { error: updateErr } = await supabase
+      .from("ventas")
+      .update({
+        monto_pagado: selectedVentaParaAbono.monto_pagado + montoAbono,
+        saldo_pendiente: nuevoSaldo,
+        estado: nuevoEstado
+      })
+      .eq("id", selectedVentaParaAbono.id);
+
+    if (updateErr) throw updateErr;
+
+    toast.success("ABONO REGISTRADO EXITOSAMENTE");
+    setShowAbonoModal(false);
+    setMontoAbono(0);
+    fetchVentas(); // Refrescar tabla
+  } catch (err: any) {
+    toast.error(err.message);
   }
 };
 
@@ -228,6 +278,22 @@ const preparePrint = async (venta: any) => {
                       >
                         <Printer size={14} />
                       </button>
+                      {v.estado === 'abono_parcial' && (
+                        <button 
+                          onClick={async () => {
+                            const { data } = await supabase.from("sesiones_caja").select("*").eq("estado", "abierta").maybeSingle();
+                            if (!data) return toast.error("ABRA CAJA PARA ABONAR");
+                            setActiveSession(data);
+                            setSelectedVentaParaAbono(v);
+                            setMontoAbono(v.saldo_pendiente); // Sugerir saldo completo
+                            setShowAbonoModal(true);
+                          }}
+                          className="p-2 hover:bg-yellow-600 hover:text-slate-950 transition-colors border border-border ml-2"
+                          title="Registrar Abono"
+                        >
+                          <PlusCircle size={14} />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -260,6 +326,40 @@ const preparePrint = async (venta: any) => {
           />
         )}
       </div>
+
+      {/* MODAL PARA ABONAR */}
+      {showAbonoModal && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={(e) => { e.preventDefault(); handleAbonarVenta(); }} className="bg-background border border-border w-full max-w-sm p-6 space-y-6">
+            <h2 className="text-sm font-mono font-bold uppercase border-b border-border pb-2">Registrar Abono</h2>
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono text-muted-foreground uppercase">Monto a Abonar</label>
+              <input 
+                type="number" 
+                required 
+                autoFocus 
+                placeholder="0.00" 
+                className="w-full text-2xl font-mono text-green-600"
+                value={montoAbono}
+                onChange={(e) => setMontoAbono(parseFloat(e.target.value) || 0)}
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono text-muted-foreground uppercase">Método de Pago</label>
+              <select 
+                className="w-full bg-background border border-border p-2 text-xs font-mono"
+                value={metodoAbono}
+                onChange={(e: any) => setMetodoAbono(e.target.value)}
+              >
+                <option value="efectivo">EFECTIVO</option>
+                <option value="transferencia">TRANSFERENCIA</option>
+              </select>
+            </div>
+            <button type="submit" className="w-full bg-green-600 text-slate-950 py-3 font-mono font-bold text-xs uppercase">Confirmar Abono</button>
+            <button type="button" onClick={() => setShowAbonoModal(false)} className="w-full text-[10px] font-mono text-slate-500 uppercase">Cancelar</button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
