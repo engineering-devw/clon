@@ -76,10 +76,15 @@ export const TicketPOS = React.forwardRef<HTMLDivElement, TicketProps>(
             </div>
         )}
 
+
         <div className="space-y-1 border-b border-black border-dashed pb-2 mb-2">
           <div className="flex justify-between font-bold text-xs">
-            <span>TOTAL PAGADO:</span>
+            <span>TOTAL FACTURA:</span>
             <span>${Number(venta?.total_venta || 0).toLocaleString()}</span>
+          </div>
+          <div className="flex justify-between font-bold text-xs">
+            <span>TOTAL PAGADO:</span>
+            <span>${Number(venta?.monto_pagado || 0).toLocaleString()}</span>
           </div>
         </div>
 

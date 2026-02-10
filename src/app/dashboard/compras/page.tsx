@@ -175,6 +175,7 @@ export default function ComprasPage() {
       setLoading(false);
     }
   };
+  
 const handleRegistrarAbono = async () => {
   if (!activeSession) return toast.error("DEBE ABRIR CAJA PARA REGISTRAR SALIDAS");
   if (montoAbonoManual <= 0 || montoAbonoManual > selectedCompraParaAbono.saldo_pendiente) {
@@ -194,6 +195,19 @@ const handleRegistrarAbono = async () => {
       .eq("id", selectedCompraParaAbono.id);
 
     if (cErr) throw cErr;
+
+    // 2. NUEVO: Registrar como egreso en gastos_devoluciones
+    const { error: egresoErr } = await supabase
+      .from("gastos_devoluciones")
+      .insert({
+        sesion_caja_id: activeSession.id,
+        monto: montoAbonoManual,
+        motivo: `Abono a deuda pasada - Compra ID: ${selectedCompraParaAbono.id} - Factura: ${selectedCompraParaAbono.numero_factura_proveedor || 'N/A'} - Proveedor: ${selectedCompraParaAbono.proveedores?.nombre}`,
+        tipo: 'compra_mercancia',  // O 'gasto' si prefieres no distinguir, pero 'compra_mercancia' es más preciso
+        metodo_pago: metodoAbonoManual
+      });
+
+    if (egresoErr) throw egresoErr;
 
     toast.success("ABONO REGISTRADO Y DINERO DESCONTADO DE CAJA");
     setSelectedCompraParaAbono(null);
