@@ -14,9 +14,9 @@ export const TicketPOS = React.forwardRef<HTMLDivElement, TicketProps>(
       <div ref={ref} className="p-4 w-[280px] bg-white text-black font-mono text-[10px] uppercase leading-tight">
         {/* ENCABEZADO */}
         <div className="text-center border-b border-black border-dashed pb-2 mb-2">
-          <h1 className="text-sm font-bold tracking-tighter">OPTICA_SISTEMA_V1</h1>
-          <p>NIT: 123.456.789-0</p>
-          <p>TEL: 300 000 0000</p>
+          <h1 className="text-sm font-bold tracking-tighter">VISORIUM</h1>
+          <p>NIT: 1193542399-0</p>
+          <p>TEL: 305 4729250</p>
         </div>
 
         {/* INFO VENTA */}

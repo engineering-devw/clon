@@ -10,293 +10,211 @@ interface TicketCierreProps {
 }
 
 export const TicketCierre = React.forwardRef<HTMLDivElement, TicketCierreProps>(
-  ({ session, resumen, conteoFisico }, ref) => {
+  ({ session, resumen }, ref) => {
     const line = "--------------------------------";
-
-    // Cálculos para secciones (ajustados para contabilidad precisa: sin doble conteo, impactos reales en caja)
-    const creditoVentas = Number(resumen?.ventas?.credito?.monto || 0);
-    const efectivoVentas = Number(resumen?.ventas?.efectivo?.monto || 0);
-    const transferenciaVentas = Number(resumen?.ventas?.transferencia?.monto || 0);
-    const totalVentasBrutas = Number(resumen?.ventas?.total_ventas_brutas || 0);
-
-    const creditoDevoluciones = Number(resumen?.devoluciones?.credito_cliente?.monto || 0);
-    const efectivoDevoluciones = Number(resumen?.devoluciones?.efectivo?.monto || 0);
-    const transferenciaDevoluciones = Number(resumen?.devoluciones?.transferencia?.monto || 0);
-    const totalDevoluciones = Number(resumen?.devoluciones?.total_devoluciones_reales || 0);
-
-    const ventasNetas = totalVentasBrutas - totalDevoluciones;
-
-    const efectivoRecibos = Number(resumen?.recibos_caja?.efectivo?.monto || 0);
-    const transferenciaRecibos = Number(resumen?.recibos_caja?.transferencia?.monto || 0);
-    const totalRecibos = Number(resumen?.recibos_caja?.total_recibos || 0);
-
-    const totalEgresos = Number(resumen?.egresos?.total_gastos || 0);
-
-    const efectivoCompras = Number(resumen?.compras?.efectivo?.monto || 0);
-    const transferenciaCompras = Number(resumen?.compras?.transferencia?.monto || 0);
-    const creditoCompras = Number(resumen?.compras?.credito?.monto || 0);
-    const totalCompras = Number(resumen?.compras?.total_compras || 0);
-
-    const efectivoDevCompras = Number(resumen?.devoluciones_compras?.efectivo?.monto || 0);
-    const transferenciaDevCompras = Number(resumen?.devoluciones_compras?.transferencia?.monto || 0);
-    const creditoDevCompras = Number(resumen?.devoluciones_compras?.credito_proveedor?.monto || 0);
-    const totalDevCompras = Number(resumen?.devoluciones_compras?.total_devoluciones_reales || 0);
-
-    const efectivoEsperado = Number(resumen?.arqueo?.efectivo_esperado || 0);
-    const bancosEsperado = Number(resumen?.arqueo?.bancos_esperado || 0);
-
-    const diferenciaEfectivo = conteoFisico.efectivo - efectivoEsperado;
-    const diferenciaBancos = conteoFisico.transferencia - bancosEsperado;
-
-    const cantidadFacturas = Number(resumen?.ventas?.total_facturas || 0);
-
-    const totalDevolucionesClientes = Number(resumen?.devoluciones?.total_devoluciones_reales || 0);
-    const totalDevolucionesProveedores = Number(resumen?.devoluciones_compras?.total_devoluciones_reales || 0);
-    const totalSalidas = totalEgresos + totalDevolucionesClientes - totalDevolucionesProveedores; // Contablemente: Egresos + Dev Clientes (salida) - Dev Proveedores (entrada)
-
-    // IVA (base y valor, asumiendo 0% en imágenes, pero calculado)
-    const baseIva = totalVentasBrutas - Number(resumen?.iva?.total_iva || 0);
-    const valorIva = Number(resumen?.iva?.total_iva || 0);
+    const v = resumen?.ventas || {};
+    const r = resumen?.recibos_caja || {};
+    const d = resumen?.devoluciones || {};
+    const a = resumen?.arqueo || {};
+    const c = resumen?.compras || {};
+    const eg = resumen?.egresos || {};
+    const net = resumen?.resumen_neto || {};
+    const totalNeto = Number(net.credito || 0) + Number(net.transferencia || 0) + Number(net.efectivo || 0);
+    
 
     return (
-      <div
-        ref={ref}
-        className="p-5 w-[280px] bg-white text-black font-mono text-[10px] uppercase leading-tight"
-      >
+      <div ref={ref} className="p-5 w-[280px] bg-white text-black font-mono text-[10px] uppercase leading-tight">
         {/* ENCABEZADO */}
         <div className="text-center space-y-1">
-          <h1 className="text-sm font-bold">SOLUCIONES OPTICAS ESPECIALI ZADAS SAS</h1>
-          <p>NIT: 901364095</p>
-          <p className="font-bold text-xs mt-2 border-y border-black py-1">
-            CIERRE DE CAJA
-          </p>
+          <h1 className="text-sm font-bold">VISORIUM</h1>
+          <p>NIT: 1193542399-0</p>
+          <p className="font-bold text-xs mt-2 border-y border-black py-1">CIERRE DE CAJA</p>
           <div className="mt-4 space-y-1 text-[9px]">
-            <div className="flex justify-between">
-              <span>DESDE:</span>
-              <span>{new Date(session?.fecha_apertura).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })} {new Date(session?.fecha_apertura).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>HASTA:</span>
-              <span>{new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })} {new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
-            </div>
-            <div className="flex justify-between font-bold">
-              <span>CANTIDAD FACTURAS:</span>
-              <span>{cantidadFacturas}</span>
-            </div>
-            <div className="flex justify-between text-[8px]">
-              <span>IMPRESA:</span>
-              <span>{new Date().toLocaleDateString('es-ES')} {new Date().toLocaleTimeString('es-ES')}</span>
-            </div>
+            <div className="flex justify-between"><span>DESDE:</span><span>{new Date(session?.fecha_apertura).toLocaleString()}</span></div>
+            <div className="flex justify-between"><span>HASTA:</span><span>{new Date().toLocaleString()}</span></div>
+            <div className="flex justify-between font-bold"><span>CANTIDAD FACTURAS:</span><span>{v.total_facturas || 0}</span></div>
           </div>
         </div>
 
         <p className="my-2">{line}</p>
 
-        {/* VENTAS - Desglose completo: Crédito, Efectivo, Transferencia */}
+        {/* SECCIÓN VENTAS (BLOQUE ÚNICO PASO 1) */}
         <div className="mt-3">
-          <p className="font-bold text-center border-b border-black pb-1">VENTAS</p>
-          <div className="mt-2 space-y-1">
-            <div className="flex justify-between text-[9px]">
-              <span>CREDITO ({resumen?.ventas?.credito?.cantidad || 0})</span>
-              <span>${creditoVentas.toLocaleString()}</span>
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">VENTAS</p>
+          <div className="mt-2 space-y-2 text-[9px]">
+            <div className="flex justify-between">
+              <span>CRÉDITO </span>
+              <span>${Number(v.credito?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>EFECTIVO ({resumen?.ventas?.efectivo?.cantidad || 0})</span>
-              <span>${efectivoVentas.toLocaleString()}</span>
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA  ({v.transferencia?.cantidad || 0})</span>
+              <span>${Number(v.transferencia?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>TRANSFERENCIA ({resumen?.ventas?.transferencia?.cantidad || 0})</span>
-              <span>${transferenciaVentas.toLocaleString()}</span>
+            <div className="flex justify-between">
+              <span>EFECTIVO ({v.efectivo?.cantidad || 0})</span>
+              <span>${Number(v.efectivo?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between font-bold border-t border-black pt-1">
+            
+            <p className="my-1 border-t border-dotted border-black"></p>
+            
+            <div className="flex justify-between font-bold text-[11px] pt-1">
               <span>TOTAL VENTAS</span>
-              <span>${totalVentasBrutas.toLocaleString()}</span>
+              <span>${Number(v.total_ventas_brutas || 0).toLocaleString()}</span>
             </div>
           </div>
         </div>
-
-        <p className="my-2">{line}</p>
-
-        {/* DEVOLUCIONES (Clientes) - Desglose completo: Efectivo, Transferencia, Crédito */}
+        <p className="my-2 border-t border-black"></p>
+        {/* SECCIÓN RECIBOS DE CAJA (PASO 2) */}
         <div className="mt-3">
-          <p className="font-bold text-center border-b border-black pb-1">DEVOLUCIONES</p>
-          <div className="mt-2 space-y-1">
-            <div className="flex justify-between text-[9px]">
-              <span>EFECTIVO ({resumen?.devoluciones?.efectivo?.cantidad || 0})</span>
-              <span>${efectivoDevoluciones.toLocaleString()}</span>
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">RECIBOS DE CAJA</p>
+          <div className="mt-2 space-y-1 text-[9px]">
+            <div className="flex justify-between">
+              <span>EFECTIVO ({r.efectivo?.cantidad || 0})</span>
+              <span>${Number(r.efectivo?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>TRANSFERENCIA ({resumen?.devoluciones?.transferencia?.cantidad || 0})</span>
-              <span>${transferenciaDevoluciones.toLocaleString()}</span>
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA ({r.transferencia?.cantidad || 0})</span>
+              <span>${Number(r.transferencia?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>CREDITO ({resumen?.devoluciones?.credito_cliente?.cantidad || 0})</span>
-              <span>${creditoDevoluciones.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between font-bold border-t border-black pt-1">
-              <span>TOTAL DEVOLUCIONES</span>
-              <span>${totalDevoluciones.toLocaleString()}</span>
-            </div>
-          </div>
-        </div>
-
-        <p className="my-2">{line}</p>
-
-        {/* VENTAS NETAS */}
-        <div className="flex justify-between font-bold text-[11px]">
-          <span>VENTAS NETAS:</span>
-          <span>${ventasNetas.toLocaleString()}</span>
-        </div>
-
-        <p className="my-2">{line}</p>
-
-        {/* RECIBOS DE CAJA - Desglose completo: Efectivo, Transferencia (global para todos bancos) */}
-        <div className="mt-3">
-          <p className="font-bold text-center border-b border-black pb-1">RECIBOS DE CAJA</p>
-          <div className="mt-2 space-y-1">
-            <div className="flex justify-between text-[9px]">
-              <span>EFECTIVO ({resumen?.recibos_caja?.efectivo?.cantidad || 0})</span>
-              <span>${efectivoRecibos.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between text-[9px]">
-              <span>TRANSFERENCIA ({resumen?.recibos_caja?.transferencia?.cantidad || 0})</span>
-              <span>${transferenciaRecibos.toLocaleString()}</span>
-            </div>
-            {resumen?.recibos_caja?.detalle_bancos?.length > 0 && (
-              <div className="border-t border-gray-400 pt-2">
-                <p className="text-[8px] font-bold mb-1">DETALLE TRANSFERENCIAS:</p>
-                {resumen.recibos_caja.detalle_bancos.map((banco: any, idx: number) => (
-                  <div key={idx} className="flex justify-between text-[8px] ml-2">
-                    <span>{banco.banco?.toUpperCase()}:</span>
-                    <span>${Number(banco.monto).toLocaleString()}</span>
-                  </div>
-                ))}
+            {/* Detalle por banco en recibos */}
+            {r.detalle_bancos?.map((b: any, idx: number) => (
+              <div key={idx} className="flex justify-between text-[8px] pl-2 italic">
+                <span>- {b.banco}:</span>
+                <span>${Number(b.monto).toLocaleString()}</span>
               </div>
-            )}
-            <div className="flex justify-between font-bold border-t border-black pt-1">
+            ))}
+            <div className="flex justify-between font-bold border-t border-black pt-1 mt-1">
               <span>TOTAL RECIBOS</span>
-              <span>${totalRecibos.toLocaleString()}</span>
+              <span>${Number(r.total_recibos || 0).toLocaleString()}</span>
             </div>
           </div>
         </div>
+        <p className="my-2 border-t border-black"></p>
 
-        <p className="my-2">{line}</p>
-
-        {/* COMP. DE EGRESO - Total general de egresos (gastos) */}
-        <div className="flex justify-between font-bold text-[11px]">
-          <span>COMP. DE EGRESO</span>
-          <span>${totalEgresos.toLocaleString()}</span>
-        </div>
-
-        <p className="my-2">{line}</p>
-
-        {/* FACTURAS DE COMPRA - Desglose completo: Efectivo, Transferencia, Crédito */}
+        {/* SECCIÓN DEVOLUCIONES (PASO 3) */}
         <div className="mt-3">
-          <p className="font-bold text-center border-b border-black pb-1">FACTURAS DE COMPRA</p>
-          <div className="mt-2 space-y-1">
-            <div className="flex justify-between text-[9px]">
-              <span>EFECTIVO ({resumen?.compras?.efectivo?.cantidad || 0})</span>
-              <span>${efectivoCompras.toLocaleString()}</span>
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">DEVOLUCIONES A CLIENTE</p>
+          <div className="mt-2 space-y-1 text-[9px]">
+            <div className="flex justify-between">
+              <span>CRÉDITO ({d.credito?.cantidad || 0})</span>
+              <span>${Number(d.credito?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>TRANSFERENCIA ({resumen?.compras?.transferencia?.cantidad || 0})</span>
-              <span>${transferenciaCompras.toLocaleString()}</span>
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA ({d.transferencia?.cantidad || 0})</span>
+              <span>${Number(d.transferencia?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>CREDITO ({resumen?.compras?.credito?.cantidad || 0})</span>
-              <span>${creditoCompras.toLocaleString()}</span>
+            <div className="flex justify-between">
+              <span>EFECTIVO ({d.efectivo?.cantidad || 0})</span>
+              <span>${Number(d.efectivo?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between font-bold border-t border-black pt-1">
+            
+            <div className="flex justify-between font-bold border-t border-black pt-1 mt-1">
+              {/* Solo suma transferencia + efectivo */}
+              <span>TOTAL DEVOLUCIONES</span>
+              <span>${Number(d.total_devoluciones || 0).toLocaleString()}</span>
+            </div>
+          </div>
+        </div>
+        <p className="my-2 border-t border-black"></p>
+
+        {/* SECCIÓN FACTURAS DE COMPRA (PASO 4) */}
+        <div className="mt-3">
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">FACTURAS DE COMPRAS</p>
+          <div className="mt-2 space-y-1 text-[9px]">
+            <div className="flex justify-between">
+              <span>CRÉDITO</span>
+              <span>${Number(c.credito?.monto || 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA ({c.transferencia?.cantidad || 0})</span>
+              <span>${Number(c.transferencia?.monto || 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>EFECTIVO ({c.efectivo?.cantidad || 0})</span>
+              <span>${Number(c.efectivo?.monto || 0).toLocaleString()}</span>
+            </div>
+            
+            <div className="flex justify-between font-bold border-t border-black pt-1 mt-1">
               <span>TOTAL COMPRAS</span>
-              <span>${totalCompras.toLocaleString()}</span>
+              <span>${Number(c.total_compras || 0).toLocaleString()}</span>
             </div>
           </div>
         </div>
+        <p className="my-2 border-t border-black"></p>
 
-        <p className="my-2">{line}</p>
-
-        {/* DEV. COMPRAS - Desglose completo: Efectivo, Transferencia, Crédito (con + para entradas) */}
+        {/* SECCIÓN COMPROBANTES DE EGRESO (PASO 5) */}
         <div className="mt-3">
-          <p className="font-bold text-center border-b border-black pb-1">DEV. COMPRAS</p>
-          <div className="mt-2 space-y-1">
-            <div className="flex justify-between text-[9px]">
-              <span>EFECTIVO ({resumen?.devoluciones_compras?.efectivo?.cantidad || 0})</span>
-              <span>+${efectivoDevCompras.toLocaleString()}</span>
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">COMP. DE EGRESOS</p>
+          <div className="mt-2 space-y-1 text-[9px]">
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA</span>
+              <span>${Number(eg.transferencia?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>TRANSFERENCIA ({resumen?.devoluciones_compras?.transferencia?.cantidad || 0})</span>
-              <span>+${transferenciaDevCompras.toLocaleString()}</span>
+            <div className="flex justify-between">
+              <span>EFECTIVO</span>
+              <span>${Number(eg.efectivo?.monto || 0).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between text-[9px]">
-              <span>CREDITO ({resumen?.devoluciones_compras?.credito_proveedor?.cantidad || 0})</span>
-              <span>+${creditoDevCompras.toLocaleString()} (ajuste deuda)</span>
-            </div>
-            <div className="flex justify-between font-bold border-t border-black pt-1">
-              <span>TOTAL DEV. COMPRAS</span>
-              <span>+${totalDevCompras.toLocaleString()}</span>
+            
+            <div className="flex justify-between font-bold border-t border-black pt-1 mt-1">
+              <span>TOTAL COMP. EGRESOS</span>
+              <span>${Number(eg.total_egresos || 0).toLocaleString()}</span>
             </div>
           </div>
         </div>
 
-        <p className="my-2">{line}</p>
-
-        {/* TOTAL SALIDAS - Contablemente ajustado */}
-        <div className="flex justify-between font-bold text-[11px]">
-          <span>TOTAL SALIDAS:</span>
-          <span>-${totalSalidas.toLocaleString()}</span>
-        </div>
-
-        
-        <p className="my-2">{line}</p>
-
-        {/* ARQUEO DE CAJA */}
-        <div className="mt-3 bg-gray-100 p-2">
-          <p className="font-bold text-center text-[11px] mb-2">ARQUEO DE CAJA</p>
-          <div className="space-y-2">
-            <div>
-              <div className="flex justify-between text-[9px] font-bold">
-                <span>EFECTIVO:</span>
-              </div>
-              <div className="flex justify-between text-[8px] ml-2">
-                <span>ESPERADO:</span>
-                <span>${efectivoEsperado.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-[8px] ml-2">
-                <span>CONTADO:</span>
-                <span>${conteoFisico.efectivo.toLocaleString()}</span>
-              </div>
-              <div className={`flex justify-between text-[8px] ml-2 font-bold ${diferenciaEfectivo !== 0 ? 'text-red-600' : ''}`}>
-                <span>DIFERENCIA:</span>
-                <span>{diferenciaEfectivo >= 0 ? '+' : ''}${diferenciaEfectivo.toLocaleString()}</span>
-              </div>
+        <p className="my-2 border-t border-black"></p>
+        {/* SECCIÓN RESUMEN (CONSOLIDADO NETO) */}
+        <div className="mt-3">
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">RESUMEN</p>
+          <div className="mt-2 space-y-1 text-[9px]">
+            <div className="flex justify-between">
+              <span>CRÉDITOS:</span>
+              <span className={Number(net.credito) < 0 ? "text-red-600" : ""}>
+                ${Number(net.credito || 0).toLocaleString()}
+              </span>
             </div>
-
-            <div className="border-t border-gray-400 pt-2">
-              <div className="flex justify-between text-[9px] font-bold">
-                <span>BANCOS / TRANSFERENCIAS:</span>
-              </div>
-              <div className="flex justify-between text-[8px] ml-2">
-                <span>ESPERADO:</span>
-                <span>${bancosEsperado.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-[8px] ml-2">
-                <span>CONFIRMADO:</span>
-                <span>${conteoFisico.transferencia.toLocaleString()}</span>
-              </div>
-              <div className={`flex justify-between text-[8px] ml-2 font-bold ${diferenciaBancos !== 0 ? 'text-red-600' : ''}`}>
-                <span>DIFERENCIA:</span>
-                <span>{diferenciaBancos >= 0 ? '+' : ''}${diferenciaBancos.toLocaleString()}</span>
-              </div>
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA:</span>
+              <span className={Number(net.transferencia) < 0 ? "text-red-600" : ""}>
+                ${Number(net.transferencia || 0).toLocaleString()}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>EFECTIVO:</span>
+              <span className={Number(net.efectivo) < 0 ? "text-red-600" : ""}>
+                ${Number(net.efectivo || 0).toLocaleString()}
+              </span>
+            </div>
+            
+            <div className="flex justify-between font-bold border-t border-black pt-1 mt-1 text-[10px]">
+              <span>BALANCE TOTAL:</span>
+              <span>${totalNeto.toLocaleString()}</span>
             </div>
           </div>
         </div>
 
-        {/* PIE DE PÁGINA */}
-        <div className="mt-6 text-center space-y-3 border-t-2 border-black pt-4">
+        <p className="my-2 border-t border-black"></p>
+
+
+        {/* BALANCE FINAL DE CAJA */}
+        {/* ARQUEO FISICO */}
+        <div className="mt-3 bg-gray-100 p-2 border border-black">
+            <p className="font-bold text-center border-b border-black pb-1 uppercase">ARQUEO DE CAJA</p>
+            <div className="flex justify-between text-[10px] font-bold">
+                <span>EFECTIVO ESPERADO:</span>
+                <span>${Number(resumen?.arqueo?.efectivo_esperado || 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between text-[10px] font-bold">
+                <span>BANCOS ESPERADO:</span>
+                <span>${Number(resumen?.arqueo?.bancos_esperado || 0).toLocaleString()}</span>
+            </div>
+        </div>
+
+        {/* PIE DE TICKET */}
+        <div className="mt-10 text-center space-y-2">
           <p className="text-[8px]">_______________________________</p>
           <p className="text-[8px] font-bold">FIRMA RESPONSABLE</p>
-          <p className="text-[8px] mt-4">SISTEMA POS v2025</p>
-          <p className="text-[7px] text-gray-600">www.epsiloncolombia.com</p>
+          <p className="text-[8px] mt-2">VISORIUM</p>
         </div>
       </div>
     );

@@ -280,22 +280,22 @@ export default function CajaPage() {
     <div className="space-y-6">
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
-          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Gestión_de_Caja</h1>
+          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Gestión de Caja</h1>
           <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">
             {activeSession ? `SESIÓN ACTIVA DESDE: ${new Date(activeSession.fecha_apertura).toLocaleString()}` : "NO HAY SESIÓN ABIERTA"}
           </p>
         </div>
         {!activeSession ? (
           <button onClick={() => setShowOpenModal(true)} className="bg-green-600 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2">
-            <Unlock size={14} /> ABRIR_NUEVA_CAJA
+            <Unlock size={14} /> ABRIR NUEVA CAJA
           </button>
         ) : (
           <div className="flex gap-2">
             <button onClick={() => setShowExpenseModal(true)} className="bg-muted border border-border px-4 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-red-500/10 hover:text-red-500 transition-colors">
-              <MinusCircle size={14} /> REGISTRAR_GASTO
+              <MinusCircle size={14} /> REGISTRAR GASTO
             </button>
             <button onClick={() => { setShowCloseModal(true); }} className="bg-slate-100 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-white">
-              <Lock size={14} /> CERRAR_CAJA_DIARIA
+              <Lock size={14} /> CERRAR CAJA DIARIA
             </button>
           </div>
         )}
@@ -311,7 +311,7 @@ export default function CajaPage() {
             </div>
             <div className="bg-muted border border-border p-6">
               <span className="text-[10px] font-mono text-muted-foreground uppercase block mb-2 text-green-500">Ventas Totales</span>
-              <span className="text-xl font-mono font-bold text-green-500">+${totalDineroRealEntrante.toLocaleString()}</span>
+              <span className="text-xl font-mono font-bold text-green-500">+${totalVentasBrutas.toLocaleString()}</span>
             </div>
             <div className="bg-muted border border-border p-6">
               <span className="text-[10px] font-mono text-muted-foreground uppercase block mb-2 text-red-500">Gastos/Salidas</span>
@@ -359,7 +359,7 @@ export default function CajaPage() {
 
             {/* Resumen por Banco */}
             <div className="border border-border bg-background p-6 space-y-4">
-              <h3 className="text-xs font-mono font-bold uppercase border-b border-border pb-2">Distribución_Bancaria</h3>
+              <h3 className="text-xs font-mono font-bold uppercase border-b border-border pb-2">Distribución Bancaria</h3>
               <div className="space-y-4">
                 <div className="flex justify-between items-center">
                   <span className="text-xs font-mono text-muted-foreground uppercase tracking-tighter">Transferencias</span>
@@ -369,7 +369,7 @@ export default function CajaPage() {
                   <p className="text-[9px] font-mono text-muted-foreground mb-4 uppercase">Este saldo debe coincidir con la sumatoria de tus bancos (Nequi, Bancolombia, etc.)</p>
                   <div className="flex items-center gap-3 text-yellow-500">
                     <AlertTriangle size={16} />
-                    <span className="text-[9px] font-mono font-bold uppercase tracking-widest">Revisar_Bancos_Antes_de_Cerrar</span>
+                    <span className="text-[9px] font-mono font-bold uppercase tracking-widest">Revisar Bancos Antes de Cerrar CAJA</span>
                   </div>
                 </div>
               </div>
@@ -382,12 +382,12 @@ export default function CajaPage() {
       {showOpenModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <form onSubmit={handleOpenCaja} className="bg-background border border-border w-full max-w-sm p-6 space-y-6">
-            <h2 className="text-sm font-mono font-bold uppercase border-b border-border pb-2">Abrir_Sesión_Caja</h2>
+            <h2 className="text-sm font-mono font-bold uppercase border-b border-border pb-2">Abrir Sesión De Caja</h2>
             <div className="space-y-2">
               <label className="text-[10px] font-mono text-muted-foreground uppercase">Monto Inicial (Base en Efectivo)</label>
-              <input name="monto" type="number" required autoFocus placeholder="0.00" className="w-full text-2xl font-mono text-green-600" />
+              <input name="monto" type="number" step="1000" min="0" required autoFocus placeholder="0.00" className="w-full text-2xl font-mono text-green-600" />
             </div>
-            <button type="submit" className="w-full bg-green-600 text-slate-950 py-3 font-mono font-bold text-xs uppercase">Iniciar_Operaciones</button>
+            <button type="submit" className="w-full bg-green-600 text-slate-950 py-3 font-mono font-bold text-xs uppercase">Iniciar Jornada</button>
             <button type="button" onClick={() => setShowOpenModal(false)} className="w-full text-[10px] font-mono text-slate-500 uppercase">Cancelar</button>
           </form>
         </div>

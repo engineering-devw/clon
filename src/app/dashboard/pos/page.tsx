@@ -115,69 +115,123 @@ export default function POSPage() {
   const totalFinal = calculateTotal();
   const handlePrint = useReactToPrint({ contentRef: ticketRef, documentTitle: `Ticket_${new Date().getTime()}` });
 
-  const handleProcessSale = async () => {
-    if (!activeSession) return toast.error("ABRA CAJA PRIMERO");
-    const efectivoReal = Number(montoEfectivo) || 0;
-    const transferenciaReal = Number(montoTransferencia)|| 0;
-    const dineroTotalRecibido = efectivoReal + transferenciaReal;
-    if (tipoOperacion === "PAGO_TOTAL" && dineroTotalRecibido < totalFinal) return toast.error("EL DINERO RECIBIDO ES MENOR AL TOTAL");
-    if ((metodoPago === "TRANSFERENCIA" || metodoPago === "MIXTO") && !bancoDestino) return toast.error("SELECCIONE BANCO");
+const handleProcessSale = async () => {
+  if (!activeSession) return toast.error("ABRA CAJA PRIMERO");
+  
+  const efectivoReal = Number(montoEfectivo) || 0;
+  const transferenciaReal = Number(montoTransferencia) || 0;
+  const dineroTotalRecibido = efectivoReal + transferenciaReal;
+  
+  if (tipoOperacion === "PAGO_TOTAL" && dineroTotalRecibido < totalFinal) {
+    return toast.error("EL DINERO RECIBIDO ES MENOR AL TOTAL");
+  }
+  
+  if ((metodoPago === "TRANSFERENCIA" || metodoPago === "MIXTO") && !bancoDestino) {
+    return toast.error("SELECCIONE BANCO");
+  }
 
-    setLoading(true);
-    try {
-      const saldoPendiente = Math.max(0, totalFinal - dineroTotalRecibido);
-      const { data: venta, error: vErr } = await supabase.from("ventas").insert({
-        cliente_id: selectedCliente?.id,
-        sesion_caja_id: activeSession.id,
-        total_venta: totalFinal,
-        monto_pagado: dineroTotalRecibido,
-        saldo_pendiente: saldoPendiente,
-        estado: saldoPendiente > 0 ? "abono_parcial" : "pagada",
-        descuento_global: descuentoGlobal
-      }).select().single();
-      if (vErr) throw vErr;
+  setLoading(true);
+  try {
+    const saldoPendiente = Math.max(0, totalFinal - dineroTotalRecibido);
+    
+    // 1. Insertar la Venta (Cabecera)
+    const { data: venta, error: vErr } = await supabase.from("ventas").insert({
+      cliente_id: selectedCliente?.id,
+      sesion_caja_id: activeSession.id,
+      total_venta: totalFinal,
+      monto_pagado: dineroTotalRecibido,
+      saldo_pendiente: saldoPendiente,
+      estado: saldoPendiente > 0 ? "abono_parcial" : "pagada",
+      descuento_global: descuentoGlobal
+    }).select().single();
 
-      await supabase.from("venta_items").insert(cart.map(i => ({
+    if (vErr) throw vErr;
+
+    // 2. Insertar los Items de la Venta
+    const { error: itemsErr } = await supabase.from("venta_items").insert(
+      cart.map(i => ({
         venta_id: venta.id,
         producto_id: i.id,
         nombre_snapshot: i.nombre,
         cantidad: i.cantidad,
         precio_unitario: i.precio_venta * (1 - i.descuento_porc / 100),
-        precio_costo_snapshot: i.precio_venta,
+        precio_costo_snapshot: i.precio_costo, // Usamos el precio de costo real para el margen
         descuento_porc: i.descuento_porc,
         subtotal: (i.precio_venta * (1 - i.descuento_porc / 100)) * i.cantidad,
+        precio_venta_original: i.precio_venta
+      }))
+    );
 
-      })));
+    if (itemsErr) throw itemsErr;
 
-      const pagosToInsert = [];
-      if (efectivoReal > 0) pagosToInsert.push({ 
-      venta_id: venta.id,
-      sesion_caja_id: activeSession.id,
-      monto: efectivoReal,
-      metodo_pago: "efectivo", tipo_pago: tipoOperacion === "ABONO" ? "abono" : "venta"});
-    
-      if (transferenciaReal > 0) pagosToInsert.push({
-      venta_id: venta.id, 
-      sesion_caja_id: activeSession.id, 
-      monto: transferenciaReal, metodo_pago: "transferencia", banco_destino: bancoDestino, tipo_pago: tipoOperacion === "ABONO" ? "abono" : "venta" });
-      await supabase.from("pagos").insert(pagosToInsert);
+    // 3. Preparar e Insertar los Pagos (IMPORTANTE: tipo_pago siempre "venta")
+    const pagosToInsert = [];
 
-      const infoTicket = {
-        venta: { ...venta, descuento_global: descuentoGlobal },
-        items: cart.map(i => ({ ...i, precio_unitario: i.precio_venta * (1 - (i.descuento_porc || 0) / 100) })),
-        pagos: { efectivo: montoEfectivo, transferencia: montoTransferencia, banco: bancoDestino },
-        cliente: selectedCliente, cambio: Math.max(0, (montoEfectivo + montoTransferencia) - totalFinal)
-       };
+    if (efectivoReal > 0) {
+      pagosToInsert.push({
+        venta_id: venta.id,
+        sesion_caja_id: activeSession.id,
+        monto: efectivoReal,
+        metodo_pago: "efectivo",
+        tipo_pago: "venta" // Se queda como venta por ser el pago inicial
+      });
+    }
 
-      setLastSaleData(infoTicket);
-      setTimeout(() => {
-        handlePrint();
-        toast.success("VENTA FINALIZADA");
-        setCart([]); setDescuentoGlobal(0); setShowPaymentModal(false); setMontoEfectivo(0); setMontoTransferencia(0); setBancoDestino("");
-        fetchDefaultCliente(); searchInputRef.current?.focus();
-      }, 300);
-    } catch (err: any) { toast.error(err.message); } finally { setLoading(false); }
-  };
+    if (transferenciaReal > 0) {
+      pagosToInsert.push({
+        venta_id: venta.id,
+        sesion_caja_id: activeSession.id,
+        monto: transferenciaReal,
+        metodo_pago: "transferencia",
+        banco_destino: bancoDestino,
+        tipo_pago: "venta" // Se queda como venta por ser el pago inicial
+      });
+    }
+
+    if (pagosToInsert.length > 0) {
+      const { error: pErr } = await supabase.from("pagos").insert(pagosToInsert);
+      if (pErr) throw pErr;
+    }
+
+    // 4. Preparar datos para el ticket físico de venta
+    const infoTicket = {
+      venta: { ...venta, descuento_global: descuentoGlobal },
+      items: cart.map(i => ({ 
+        ...i, 
+        precio_unitario: i.precio_venta * (1 - (i.descuento_porc || 0) / 100) 
+      })),
+      pagos: { 
+        efectivo: efectivoReal, 
+        transferencia: transferenciaReal, 
+        banco: bancoDestino 
+      },
+      cliente: selectedCliente,
+      cambio: Math.max(0, (efectivoReal + transferenciaReal) - totalFinal)
+    };
+
+    setLastSaleData(infoTicket);
+
+    // 5. Finalizar UI
+    setTimeout(() => {
+      handlePrint();
+      toast.success("VENTA FINALIZADA EXITOSAMENTE");
+      setCart([]);
+      setDescuentoGlobal(0);
+      setShowPaymentModal(false);
+      setMontoEfectivo(0);
+      setMontoTransferencia(0);
+      setBancoDestino("");
+      fetchDefaultCliente();
+      searchInputRef.current?.focus();
+    }, 300);
+
+  } catch (err: any) {
+    console.error("Error en venta:", err);
+    toast.error(err.message || "Error al procesar la venta");
+  } finally {
+    setLoading(false);
+  }
+};
 
   const handleCreateCliente = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -344,7 +398,7 @@ export default function POSPage() {
               {(metodoPago === "TRANSFERENCIA" || metodoPago === "MIXTO") && (
                 <div className="space-y-4">
                   <label className="text-[10px] font-mono text-blue-500 font-bold uppercase tracking-tighter">Transferencia</label>
-                  <input type="number" className="w-full text-3xl font-mono bg-background text-blue-500 font-bold p-2 outline-none border-b-2 border-blue-600" value={montoTransferencia} onChange={(e) => setMontoTransferencia(parseFloat(e.target.value) || 0)} />
+                  <input type="number" step="1000" min="0" className="w-full text-3xl font-mono bg-background text-blue-500 font-bold p-2 outline-none border-b-2 border-blue-600" value={montoTransferencia} onChange={(e) => setMontoTransferencia(parseFloat(e.target.value) || 0)} />
                   <select className="w-full font-mono text-[10px] p-3 bg-background border border-border" value={bancoDestino} onChange={(e) => setBancoDestino(e.target.value)}><option value="">-- BANCO --</option><option value="NEQUI">NEQUI</option><option value="BANCOLOMBIA">BANCOLOMBIA</option><option value="DAVIPLATA">DAVIPLATA</option></select>
                 </div>
               )}

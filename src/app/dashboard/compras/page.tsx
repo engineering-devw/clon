@@ -12,24 +12,27 @@ import { cn } from "@/lib/utils";
 
 const ITEMS_PER_PAGE = 10;
 
+// Lista de bancos (puedes ajustarla a los que manejes)
+const LISTA_BANCOS = ["NEQUI", "BANCOLOMBIA", "DAVIPLATA", "EFECTY", "OTRO"];
+
 export default function ComprasPage() {
   const supabase = createClient();
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "transferencia" | "credito">("efectivo");
-  const [montoAPagar, setMontoAPagar] = useState(0); // Lo que suelto de dinero hoy
+  const [bancoSeleccionado, setBancoSeleccionado] = useState(""); // Nuevo: Banco para compra nueva
+  const [bancoAbono, setBancoAbono] = useState(""); // Nuevo: Banco para abonos manuales
+
+  const [montoAPagar, setMontoAPagar] = useState(0); 
   const [activeSession, setActiveSession] = useState<any>(null);
   const [metodoPagoAbono, setMetodoPagoAbono] = useState<"efectivo" | "transferencia">("efectivo"); 
   const [selectedCompraParaAbono, setSelectedCompraParaAbono] = useState<any>(null);
   const [montoAbonoManual, setMontoAbonoManual] = useState(0);
   const [metodoAbonoManual, setMetodoAbonoManual] = useState<"efectivo" | "transferencia">("efectivo");
 
-  
-  // Estados de Historial
   const [compras, setCompras] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Estados de Nueva Compra
   const [showModal, setShowModal] = useState(false);
   const [proveedores, setProveedores] = useState<any[]>([]);
   const [selectedProveedor, setSelectedProveedor] = useState("");
@@ -38,18 +41,24 @@ export default function ComprasPage() {
   const [busquedaProd, setBusquedaProd] = useState("");
   const [resultadosProd, setResultadosProd] = useState<any[]>([]);
 
-  // --- CARGAR HISTORIAL ---
+  // --- EFECTO PARA ACTUALIZAR MONTO AUTOMÁTICAMENTE ---
+  // Esto arregla el problema de que el precio se quede en 0 al agregar productos
+  useEffect(() => {
+    if (metodoPago !== 'credito') {
+      const total = itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0);
+      setMontoAPagar(total);
+    }
+  }, [itemsCompra, metodoPago]);
+
   const fetchCompras = useCallback(async () => {
     setLoading(true);
     const from = (currentPage - 1) * ITEMS_PER_PAGE;
     const to = from + ITEMS_PER_PAGE - 1;
-
     const { data, count } = await supabase
       .from("compras")
       .select("*, proveedores(nombre)", { count: "exact" })
       .range(from, to)
       .order("creado_at", { ascending: false });
-
     setCompras(data || []);
     setTotalCount(count || 0);
     setLoading(false);
@@ -57,7 +66,6 @@ export default function ComprasPage() {
 
   useEffect(() => { fetchCompras(); }, [fetchCompras]);
 
-  // --- BUSCAR PROVEEDORES Y PRODUCTOS PARA EL MODAL ---
   const loadModalData = async () => {
     const { data: provs } = await supabase.from("proveedores").select("id, nombre").order("nombre");
     setProveedores(provs || []);
@@ -70,7 +78,6 @@ export default function ComprasPage() {
     setResultadosProd(data || []);
   };
 
-  // --- LÓGICA DE ITEMS ---
   const addItem = (prod: any) => {
     const exists = itemsCompra.find(i => i.producto_id === prod.id);
     if (exists) return toast.error("EL PRODUCTO YA ESTÁ EN LA LISTA");
@@ -85,144 +92,125 @@ export default function ComprasPage() {
     setResultadosProd([]);
   };
 
-  // --- CARGA MASIVA EXCEL (DENTRO DE LA COMPRA) ---
   const handleExcelCompra = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async (evt) => {
-      const data = XLSX.utils.sheet_to_json(XLSX.read(evt.target?.result, { type: "binary" }).Sheets[XLSX.read(evt.target?.result, { type: "binary" }).SheetNames[0]]) as any[];
-      
-      toast.promise(async () => {
+      try {
+        const workbook = XLSX.read(evt.target?.result, { type: "binary" });
+        const data = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]) as any[];
         for (const row of data) {
+          if (!row.sku || row.stock === undefined || row.precio_costo === undefined) continue;
           const { data: p } = await supabase.from("productos").select("*").eq("sku", row.sku).single();
           if (p) {
             setItemsCompra(prev => [...prev, { 
               producto_id: p.id, sku: p.sku, nombre: p.nombre, 
-              cantidad: row.cantidad, costo: row.costo 
+              cantidad: parseInt(row.stock), costo: parseFloat(row.precio_costo) 
             }]);
           }
         }
-      }, { loading: 'Procesando Excel...', success: 'Items cargados', error: 'Error al procesar' });
+        toast.success("Excel procesado");
+      } catch (err: any) { toast.error("Error Excel: " + err.message); }
     };
     reader.readAsBinaryString(file);
   };
 
   const abrirModalNuevaCompra = async () => {
-    const { data, error } = await supabase
-    .from("sesiones_caja")
-    .select("*").eq("estado", "abierta").maybeSingle();
-    console.log("Sesión detectada:", data);
-
-    if ( error || !data){
-        return toast.error("DEBE ABRIR CAJA PARA REGISTRAR COMPRAS");
-    }    
+    const { data } = await supabase.from("sesiones_caja").select("*").eq("estado", "abierta").maybeSingle();
+    if (!data) return toast.error("DEBE ABRIR CAJA PARA REGISTRAR COMPRAS");
     setActiveSession(data);
     loadModalData();
     setShowModal(true);
-   };
+  };
 
-  // --- GUARDAR COMPRA ---
   const guardarCompra = async () => {
     if (!selectedProveedor || itemsCompra.length === 0) return toast.error("DATOS INCOMPLETOS");
-    if (!activeSession?.id) {
-      return toast.error("ERROR: No se detectó una sesión de caja activa. Recargue la página.");
+    if ((metodoPago === 'transferencia' || (metodoPago === 'credito' && metodoPagoAbono === 'transferencia' && montoAPagar > 0)) && !bancoSeleccionado) {
+      return toast.error("DEBE SELECCIONAR UN BANCO");
     }
     
-    const totalFactura = itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0)
-    const saldoDebiendo = totalFactura - montoAPagar;
     setLoading(true);
-
     try {
-      // Determina metodo_pago real: Si crédito pero con abono >0, usa metodo del abono (para RPC conteo egreso)
-      let metodoFinal = metodoPago;
-      if (metodoPago === 'credito' && montoAPagar > 0) {
-        metodoFinal = metodoPagoAbono; // Efectivo/trans del abono
-      }
+      const totalFactura = itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0);
+      const saldoDebiendo = totalFactura - montoAPagar;
+      let metodoFinal = metodoPago === 'credito' && montoAPagar > 0 ? metodoPagoAbono : metodoPago;
       
-      // 1. Crear Cabecera
       const { data: compra, error: cErr } = await supabase.from("compras").insert({
         proveedor_id: selectedProveedor,
         numero_factura_proveedor: numFactura,
         total_compra: totalFactura,
         monto_pagado: montoAPagar,
         saldo_pendiente: saldoDebiendo,
-        metodo_pago: metodoFinal, // Usar el corregido
+        metodo_pago: metodoFinal,
         sesion_caja_id: activeSession.id
       }).select().single();
 
       if (cErr) throw cErr;
 
-      // 2. Insertar Items (sin cambios)
-      await supabase.from("compra_items").insert(
-        itemsCompra.map(i => ({
-          compra_id: compra.id,
-          producto_id: i.producto_id,
-          cantidad: i.cantidad,
-          precio_costo_unitario: i.costo,
-          subtotal: i.cantidad * i.costo
-        }))
-      );
+      await supabase.from("compra_items").insert(itemsCompra.map(i => ({
+        compra_id: compra.id,
+        producto_id: i.producto_id,
+        cantidad: i.cantidad,
+        precio_costo_unitario: i.costo,
+        subtotal: i.cantidad * i.costo
+      })));
 
-      toast.success("COMPRA REGISTRADA Y STOCK ACTUALIZADO");
+      // Registrar egreso en caja si hubo pago
+      if (montoAPagar > 0) {
+        await supabase.from("gastos_devoluciones").insert({
+          sesion_caja_id: activeSession.id,
+          monto: montoAPagar,
+          motivo: `Compra Mercancía FAC: ${numFactura} ${bancoSeleccionado ? `(BANCO: ${bancoSeleccionado})` : ''}`,
+          tipo: 'compra_mercancia',
+          metodo_pago: metodoFinal
+        });
+      }
+
+      toast.success("COMPRA REGISTRADA");
       setShowModal(false);
       setItemsCompra([]);
       setMontoAPagar(0);
+      setBancoSeleccionado("");
       fetchCompras();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
-    }
+    } catch (err: any) { toast.error(err.message); }
+    finally { setLoading(false); }
   };
-  
-const handleRegistrarAbono = async () => {
-  if (!activeSession) return toast.error("DEBE ABRIR CAJA PARA REGISTRAR SALIDAS");
-  if (montoAbonoManual <= 0 || montoAbonoManual > selectedCompraParaAbono.saldo_pendiente) {
-    return toast.error("MONTO INVÁLIDO");
-  }
 
-  setLoading(true);
-  try {
-    // 1. Actualizar la Compra (Restar saldo) – sin cambios
-    const nuevoSaldo = selectedCompraParaAbono.saldo_pendiente - montoAbonoManual;
-    const { error: cErr } = await supabase
-      .from("compras")
-      .update({ 
+  const handleRegistrarAbono = async () => {
+    if (!activeSession) return toast.error("CAJA CERRADA");
+    if (metodoAbonoManual === 'transferencia' && !bancoAbono) return toast.error("ELIJA UN BANCO");
+
+    setLoading(true);
+    try {
+      const nuevoSaldo = selectedCompraParaAbono.saldo_pendiente - montoAbonoManual;
+      const { error: cErr } = await supabase.from("compras").update({ 
         saldo_pendiente: nuevoSaldo,
         monto_pagado: selectedCompraParaAbono.monto_pagado + montoAbonoManual 
-      })
-      .eq("id", selectedCompraParaAbono.id);
+      }).eq("id", selectedCompraParaAbono.id);
 
-    if (cErr) throw cErr;
+      if (cErr) throw cErr;
 
-    // 2. NUEVO: Registrar como egreso en gastos_devoluciones
-    const { error: egresoErr } = await supabase
-      .from("gastos_devoluciones")
-      .insert({
+      await supabase.from("gastos_devoluciones").insert({
         sesion_caja_id: activeSession.id,
         monto: montoAbonoManual,
-        motivo: `Abono a deuda pasada - Compra ID: ${selectedCompraParaAbono.id} - Factura: ${selectedCompraParaAbono.numero_factura_proveedor || 'N/A'} - Proveedor: ${selectedCompraParaAbono.proveedores?.nombre}`,
-        tipo: 'compra_mercancia',  // O 'gasto' si prefieres no distinguir, pero 'compra_mercancia' es más preciso
+        motivo: `Abono Deuda FAC: ${selectedCompraParaAbono.numero_factura_proveedor} ${bancoAbono ? `(BANCO: ${bancoAbono})` : ''}`,
+        tipo: 'compra_mercancia',
         metodo_pago: metodoAbonoManual
       });
 
-    if (egresoErr) throw egresoErr;
-
-    toast.success("ABONO REGISTRADO Y DINERO DESCONTADO DE CAJA");
-    setSelectedCompraParaAbono(null);
-    setMontoAbonoManual(0);
-    fetchCompras(); // Refrescar tabla
-  } catch (err: any) {
-    toast.error(err.message);
-  } finally {
-    setLoading(false);
-  }
-};
-  
+      toast.success("ABONO REGISTRADO");
+      setSelectedCompraParaAbono(null);
+      setMontoAbonoManual(0);
+      setBancoAbono("");
+      fetchCompras();
+    } catch (err: any) { toast.error(err.message); }
+    finally { setLoading(false); }
+  };
 
   return (
     <div className="space-y-6">
+      {/* ... (Header y Tabla Historial se mantienen igual) ... */}
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
           <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Registro_de_Compras</h1>
@@ -233,7 +221,6 @@ const handleRegistrarAbono = async () => {
         </button>
       </div>
 
-      {/* TABLA HISTORIAL */}
       <div className="border border-border bg-background overflow-hidden">
         <table className="table-industrial">
           <thead>
@@ -260,12 +247,11 @@ const handleRegistrarAbono = async () => {
                     {c.saldo_pendiente > 0 ? (
                         <button 
                         onClick={() => {
-                            // Antes de abrir, verificamos que la caja esté abierta
                           supabase.from("sesiones_caja").select("*").eq("estado", "abierta").maybeSingle().then(({data}) => {
-                          if(!data) return toast.error("ABRA CAJA PARA PODER ABONAR");
-                          setActiveSession(data);
-                          setSelectedCompraParaAbono(c);
-                          setMontoAbonoManual(c.saldo_pendiente); // Sugerir el total de la deuda
+                            if(!data) return toast.error("ABRA CAJA PARA PODER ABONAR");
+                            setActiveSession(data);
+                            setSelectedCompraParaAbono(c);
+                            setMontoAbonoManual(c.saldo_pendiente);
                           });
                         }}
                         className="bg-green-200 text-slate-950 px-3 py-1 text-[10px] font-mono font-bold uppercase hover:bg-yellow-500 transition-colors flex items-center gap-1 ml-auto"
@@ -316,7 +302,7 @@ const handleRegistrarAbono = async () => {
               </div>
             </div>
           
-            {/* BUSCADOR DE PRODUCTOS PARA AGREGAR MANUAL */}
+            {/* BUSCADOR Y TABLA (Se mantienen igual) */}
             <div className="relative">
               <div className="flex items-center gap-2 bg-muted/20 border border-border px-3 focus-within:border-blue-500">
                 <Search size={16} className="text-slate-500" />
@@ -334,7 +320,6 @@ const handleRegistrarAbono = async () => {
               )}
             </div>
 
-            {/* TABLA DE ITEMS DE COMPRA */}
             <div className="border border-border">
               <table className="table-industrial">
                 <thead>
@@ -365,23 +350,37 @@ const handleRegistrarAbono = async () => {
                 </tbody>
               </table>
             </div>
-            {/* SECCIÓN DE FINANZAS DE COMPRA */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-blue-500/5 p-6 border border-blue-500/20">
+
+            {/* SECCIÓN DE FINANZAS DE COMPRA MEJORADA */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-blue-500/5 p-6 border border-blue-500/20">
                 <div className="space-y-1">
                     <label className="text-[10px] font-mono text-muted-foreground uppercase">Forma de Pago</label>
                     <select 
                         className="w-full bg-background border border-border p-2 text-xs font-mono"
                         value={metodoPago}
-                        onChange={(e: any) => {setMetodoPago(e.target.value);
-                            if(e.target.value !== 'credito') setMontoAPagar(itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0));
-                        }}
+                        onChange={(e: any) => setMetodoPago(e.target.value)}
                     >
                         <option value="efectivo">CONTADO POR EFECTIVO</option>
                         <option value="transferencia">CONTADO POR TRANSFERENCIA</option>
                         <option value="credito">CRÉDITO / ABONO</option>
                     </select>
                 </div>
-                {/* Si es crédito, preguntar cómo paga el abono de hoy */}
+
+                {/* SELECTOR DE BANCO PARA COMPRA NUEVA */}
+                {(metodoPago === 'transferencia' || (metodoPago === 'credito' && metodoPagoAbono === 'transferencia')) && (
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono text-muted-foreground uppercase">Desde Banco:</label>
+                    <select 
+                      className="w-full bg-background border border-border p-2 text-xs font-mono font-bold text-blue-600"
+                      value={bancoSeleccionado}
+                      onChange={(e) => setBancoSeleccionado(e.target.value)}
+                    >
+                      <option value="">-- ELIJA BANCO --</option>
+                      {LISTA_BANCOS.map(b => <option key={b} value={b}>{b}</option>)}
+                    </select>
+                  </div>
+                )}
+
                 {metodoPago === 'credito' && (
                     <div className="space-y-1">
                         <label className="text-[10px] font-mono text-muted-foreground uppercase">Abonar con:</label>
@@ -396,7 +395,6 @@ const handleRegistrarAbono = async () => {
                     </div>
                 )}
 
-
                 <div className="space-y-1">
                     <label className="text-[10px] font-mono text-muted-foreground uppercase">Monto Pagado Hoy</label>
                     <input 
@@ -406,14 +404,6 @@ const handleRegistrarAbono = async () => {
                         onChange={(e) => setMontoAPagar(parseFloat(e.target.value) || 0)}
                         disabled={metodoPago !== 'credito'}
                     />
-                </div>
-
-                <div className="space-y-1 text-right border-1 border-border pl-4">
-                    <label className="text-[10px] font-mono text-muted-foreground uppercase">Saldo en Deuda</label>
-                    <p className={cn("text-xl font-mono font-bold", (itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0) - montoAPagar) > 0 ? "text-red-500" : "text-slate-500")}>
-                    ${(itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0) - montoAPagar).toLocaleString()}
-                    
-                    </p>
                 </div>
             </div>
 
@@ -430,66 +420,71 @@ const handleRegistrarAbono = async () => {
           </div>
         </div>
       )}
+
+      {/* MODAL ABONO CON SELECCIÓN DE BANCO */}
       {selectedCompraParaAbono && (
-              <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
-                <div className="bg-background border border-border w-full max-w-sm p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
-                    <div className="flex justify-between items-center border-b border-border pb-4">
-                      <div>
-                        <h2 className="text-sm font-mono font-bold uppercase text-yellow-500">Registrar_Pago_Deuda</h2>
-                        <p className="text-[10px] font-mono text-muted-foreground uppercase">Factura: {selectedCompraParaAbono.numero_factura_proveedor || 'S/N'}</p>
-                      </div>
-                        <button onClick={() => setSelectedCompraParaAbono(null)}><X size={20}/></button>
-                    </div>
-
-                    <div className="space-y-4">
-                      <div className="bg-muted/50 p-4 border border-border">
-                        <span className="text-[10px] font-mono text-muted-foreground uppercase block">Deuda Actual:</span>
-                        <span className="text-xl font-mono font-bold text-red-500">${selectedCompraParaAbono.saldo_pendiente.toLocaleString()}</span>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Monto a Abonar</label>
-                      <input 
-                        type="number" 
-                        className="w-full bg-background border border-border p-3 text-xl font-mono text-green-600 font-bold focus:border-green-600 outline-none"
-                        value={montoAbonoManual}
-                        onChange={(e) => setMontoAbonoManual(parseFloat(e.target.value) || 0)}
-                        autoFocus
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Medio de Pago (Caja)</label>
-                        <select 
-                          className="w-full bg-background border border-border p-3 font-mono text-xs"
-                          value={metodoAbonoManual}
-                          onChange={(e: any) => setMetodoAbonoManual(e.target.value)}
-                        >
-                          <option value="efectivo">EFECTIVO FÍSICO</option>
-                          <option value="transferencia">TRANSFERENCIA BANCARIA</option>
-                        </select>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 flex gap-2">
-                    <button 
-                      onClick={() => setSelectedCompraParaAbono(null)}
-                      className="flex-1 border border-border py-4 text-[10px] font-mono font-bold uppercase hover:bg-muted"
-                    >
-                      Cancelar
-                    </button>
-                    <button 
-                      onClick={handleRegistrarAbono}
-                      disabled={loading || montoAbonoManual <= 0}
-                      className="flex-1 bg-green-600 text-slate-950 py-4 text-[10px] font-mono font-bold uppercase hover:bg-green-500 flex items-center justify-center gap-2"
-                    >
-                      {loading ? <Loader2 className="animate-spin" size={14}/> : <Save size={14}/>}
-                      Confirmar_Abono
-                    </button>
-                  </div>
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
+          <div className="bg-background border border-border w-full max-w-sm p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
+              <div className="flex justify-between items-center border-b border-border pb-4">
+                <div>
+                  <h2 className="text-sm font-mono font-bold uppercase text-yellow-500">Registrar_Pago_Deuda</h2>
+                  <p className="text-[10px] font-mono text-muted-foreground uppercase italic">FACTURA: {selectedCompraParaAbono.numero_factura_proveedor || 'S/N'}</p>
                 </div>
+                  <button onClick={() => setSelectedCompraParaAbono(null)}><X size={20}/></button>
               </div>
-            )}  
+
+              <div className="space-y-4">
+                <div className="bg-muted/50 p-4 border border-border text-center">
+                  <span className="text-[10px] font-mono text-muted-foreground uppercase block">Deuda Actual:</span>
+                  <span className="text-xl font-mono font-bold text-red-500">${selectedCompraParaAbono.saldo_pendiente.toLocaleString()}</span>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Monto a Abonar</label>
+                  <input 
+                    type="number" 
+                    className="w-full bg-background border border-border p-3 text-xl font-mono text-green-600 font-bold focus:border-green-600 outline-none"
+                    value={montoAbonoManual}
+                    onChange={(e) => setMontoAbonoManual(parseFloat(e.target.value) || 0)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Medio de Pago</label>
+                    <select 
+                      className="w-full bg-background border border-border p-3 font-mono text-xs"
+                      value={metodoAbonoManual}
+                      onChange={(e: any) => setMetodoAbonoManual(e.target.value)}
+                    >
+                      <option value="efectivo">EFECTIVO FÍSICO</option>
+                      <option value="transferencia">TRANSFERENCIA BANCARIA</option>
+                    </select>
+                </div>
+
+                {metodoAbonoManual === 'transferencia' && (
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Desde Banco:</label>
+                    <select 
+                      className="w-full bg-background border border-border p-3 font-mono text-xs font-bold text-blue-600"
+                      value={bancoAbono}
+                      onChange={(e) => setBancoAbono(e.target.value)}
+                    >
+                      <option value="">-- ELIJA BANCO --</option>
+                      {LISTA_BANCOS.map(b => <option key={b} value={b}>{b}</option>)}
+                    </select>
+                  </div>
+                )}
+            </div>
+
+            <div className="pt-4 flex gap-2">
+              <button onClick={() => setSelectedCompraParaAbono(null)} className="flex-1 border border-border py-4 text-[10px] font-mono font-bold uppercase hover:bg-muted">Cancelar</button>
+              <button onClick={handleRegistrarAbono} disabled={loading || montoAbonoManual <= 0} className="flex-1 bg-green-600 text-slate-950 py-4 text-[10px] font-mono font-bold uppercase hover:bg-green-500 flex items-center justify-center gap-2">
+                {loading ? <Loader2 className="animate-spin" size={14}/> : <Save size={14}/>} Confirmar_Abono
+              </button>
+            </div>
           </div>
-        );
-      }
+        </div>
+      )}  
+    </div>
+  );
+}

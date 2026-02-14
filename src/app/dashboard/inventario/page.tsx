@@ -128,28 +128,33 @@ export default function InventarioPage() {
   };
 
   // --- EDITAR (REEMPLAZO DIRECTO) ---
-  const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editingProduct) return;
+    
     const formData = new FormData(e.currentTarget);
     const updates = Object.fromEntries(formData.entries());
+    
+    // El valor que el usuario escribe ahora es el "incremento"
+    const cantidadASumar = parseInt(updates.stock as string);
 
-    const { error } = await supabase
-      .from("productos")
-      .update({
-        nombre: updates.nombre,
-        precio_costo: parseFloat(updates.precio_costo as string),
-        precio_venta: parseFloat(updates.precio_venta as string),
-        stock: parseInt(updates.stock as string),
-        tipo: updates.tipo
-      })
-      .eq("id", editingProduct.id);
+    try {
+      const { error } = await supabase.rpc('upsert_producto_incremental', {
+        p_sku: editingProduct.sku,
+        p_nombre: updates.nombre as string,
+        p_precio_costo: parseFloat(updates.precio_costo as string),
+        p_precio_venta: parseFloat(updates.precio_venta as string),
+        p_stock: cantidadASumar, // Enviamos directamente lo que se quiere sumar (ej: 5)
+        p_tipo: updates.tipo as string
+      });
 
-    if (error) toast.error(error.message);
-    else {
-      toast.success("Producto actualizado");
+      if (error) throw error;
+
+      toast.success("Producto actualizado y stock incrementado");
       setEditingProduct(null);
       fetchProductos();
+    } catch (err: any) {
+      toast.error(err.message);
     }
   };
 
@@ -261,8 +266,13 @@ export default function InventarioPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-mono text-muted-foreground uppercase">{editingProduct ? "Stock Actual" : "Stock Inicial"}</label>
-                  <input name="stock" type="number" defaultValue={editingProduct?.stock || 0} required className="w-full" />
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase">{editingProduct ? "Sumar al Stock (+)" : "Stock Inicial"}</label>
+                  <input name="stock" type="number" defaultValue={0} required className={cn("w-full font-bold", editingProduct ? "text-blue-600" : "" )} />
+                  {editingProduct && (
+                    <p className="text-[8px] font-mono text-muted-foreground">
+                      STOCK ACTUAL: {editingProduct.stock} (Se sumará lo que digites, si lo que quieres es restar utiliza - y la cantidad a restar)
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase">Categoría</label>
