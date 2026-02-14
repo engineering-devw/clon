@@ -17,6 +17,7 @@ export const TicketCierre = React.forwardRef<HTMLDivElement, TicketCierreProps>(
     const d = resumen?.devoluciones || {};
     const a = resumen?.arqueo || {};
     const c = resumen?.compras || {};
+    const dp =resumen?.dev_prov || {};
     const eg = resumen?.egresos || {};
     const net = resumen?.resumen_neto || {};
     const totalNeto = Number(net.credito || 0) + Number(net.transferencia || 0) + Number(net.efectivo || 0);
@@ -141,6 +142,33 @@ export const TicketCierre = React.forwardRef<HTMLDivElement, TicketCierreProps>(
           </div>
         </div>
         <p className="my-2 border-t border-black"></p>
+         {/* NUEVA SECCIÓN: DEVOLUCIONES A PROVEEDOR */}
+        <div className="mt-3">
+          <p className="font-bold text-center border-b border-black pb-1 uppercase">DEVOLUCIONES A PROVEEDOR</p>
+          <p className="text-[7px] text-center italic mb-1">(DINERO RECUPERADO / DEUDA SALDADA)</p>
+          <div className="mt-2 space-y-1 text-[9px]">
+            <div className="flex justify-between">
+              <span>CRÉDITO (Aju. Deuda)</span>
+              <span>${Number(dp.credito?.monto || 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>TRANSFERENCIA (Entra)</span>
+              <span>${Number(dp.transferencia?.monto || 0).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>EFECTIVO (Entra)</span>
+              <span>${Number(dp.efectivo?.monto || 0).toLocaleString()}</span>
+            </div>
+            
+            <div className="flex justify-between font-bold border-t border-black pt-1 mt-1">
+              <span>TOTAL RECUPERADO</span>
+              <span>${Number(dp.total || 0).toLocaleString()}</span>
+            </div>
+          </div>
+        </div>
+
+        <p className="my-2 border-t border-black"></p>
+
 
         {/* SECCIÓN COMPROBANTES DE EGRESO (PASO 5) */}
         <div className="mt-3">
