@@ -20,7 +20,8 @@ export default function ComprasPage() {
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "transferencia" | "credito">("efectivo");
   const [bancoSeleccionado, setBancoSeleccionado] = useState(""); // Nuevo: Banco para compra nueva
   const [bancoAbono, setBancoAbono] = useState(""); // Nuevo: Banco para abonos manuales
-
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("todos"); // "todos", "pendiente", "pagado"
   const [montoAPagar, setMontoAPagar] = useState(0); 
   const [activeSession, setActiveSession] = useState<any>(null);
   const [metodoPagoAbono, setMetodoPagoAbono] = useState<"efectivo" | "transferencia">("efectivo"); 
@@ -40,7 +41,6 @@ export default function ComprasPage() {
   const [itemsCompra, setItemsCompra] = useState<any[]>([]);
   const [busquedaProd, setBusquedaProd] = useState("");
   const [resultadosProd, setResultadosProd] = useState<any[]>([]);
-
   // --- EFECTO PARA ACTUALIZAR MONTO AUTOMÁTICAMENTE ---
   // Esto arregla el problema de que el precio se quede en 0 al agregar productos
   useEffect(() => {
@@ -54,15 +54,53 @@ export default function ComprasPage() {
     setLoading(true);
     const from = (currentPage - 1) * ITEMS_PER_PAGE;
     const to = from + ITEMS_PER_PAGE - 1;
-    const { data, count } = await supabase
-      .from("compras")
-      .select("*, proveedores(nombre)", { count: "exact" })
-      .range(from, to)
-      .order("creado_at", { ascending: false });
-    setCompras(data || []);
-    setTotalCount(count || 0);
-    setLoading(false);
-  }, [currentPage, supabase]);
+
+    try {
+      let query = supabase
+        .from("compras")
+        .select("*, proveedores(nombre)", { count: "exact" });
+
+      // --- LÓGICA DE BÚSQUEDA ROBUSTA ---
+      if (searchTerm) {
+        // 1. Buscamos primero si hay proveedores que coincidan con el nombre
+        const { data: provs } = await supabase
+          .from("proveedores")
+          .select("id")
+          .ilike("nombre", `%${searchTerm}%`);
+
+        const matchingProvIds = provs?.map(p => p.id) || [];
+
+        if (matchingProvIds.length > 0) {
+          // Si encontramos proveedores, buscamos: (Factura coincida) OR (ID de proveedor esté en la lista)
+          query = query.or(`numero_factura_proveedor.ilike.%${searchTerm}%,proveedor_id.in.(${matchingProvIds.join(',')})`);
+        } else {
+          // Si no hay proveedores que coincidan, solo buscamos por número de factura
+          query = query.ilike("numero_factura_proveedor", `%${searchTerm}%`);
+        }
+      }
+
+      // --- FILTRO DE ESTADO ---
+      if (statusFilter === "pendiente") {
+        query = query.gt("saldo_pendiente", 0);
+      } else if (statusFilter === "pagado") {
+        query = query.lte("saldo_pendiente", 0);
+      }
+
+      const { data, count, error } = await query
+        .range(from, to)
+        .order("creado_at", { ascending: false });
+
+      if (error) throw error;
+
+      setCompras(data || []);
+      setTotalCount(count || 0);
+    } catch (err: any) {
+      console.error("Error al cargar compras:", err);
+      toast.error("Error en la búsqueda");
+    } finally {
+      setLoading(false);
+    }
+}, [currentPage, supabase, searchTerm, statusFilter]);
 
   useEffect(() => { fetchCompras(); }, [fetchCompras]);
 
@@ -213,12 +251,42 @@ export default function ComprasPage() {
       {/* ... (Header y Tabla Historial se mantienen igual) ... */}
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
-          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Registro_de_Compras</h1>
+          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Registro de Compras</h1>
           <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest text-blue-500 font-bold">Entrada de Mercancía y Abastecimiento</p>
         </div>
         <button onClick={abrirModalNuevaCompra} className="bg-blue-600 text-white px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-blue-500 transition-colors">
           <Plus size={14} /> NUEVA_ENTRADA
         </button>
+      </div>
+
+      {/* BARRA DE FILTROS */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-muted/20 p-4 border border-border">
+        <div className="relative md:col-span-2">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+          <input 
+            type="text" 
+            placeholder="BUSCAR POR # FACTURA O PROVEEDOR..." 
+            className="w-full pl-10 bg-background border border-border font-mono text-xs p-2 outline-none focus:border-blue-500" 
+            value={searchTerm} 
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1); // Resetear a pag 1 al buscar
+            }} 
+          />
+        </div>
+        
+        <select 
+          className="bg-background border border-border font-mono text-xs p-2 outline-none focus:border-blue-500"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setCurrentPage(1); // Resetear a pag 1 al filtrar
+          }}
+        >
+          <option value="todos">TODOS LOS ESTADOS</option>
+          <option value="pendiente">SOLO CON DEUDA (PENDIENTES)</option>
+          <option value="pagado">SOLO PAGADAS</option>
+        </select>
       </div>
 
       <div className="border border-border bg-background overflow-hidden">
@@ -268,6 +336,35 @@ export default function ComprasPage() {
             ))}
           </tbody>
         </table>
+        {/* CONTROLES DE PAGINACIÓN */}
+        <div className="flex justify-between items-center bg-muted/20 border border-border p-4 mt-4 font-mono text-[10px] uppercase">
+          <div className="text-muted-foreground">
+            Mostrando <span className="text-foreground font-bold">{compras.length}</span> de <span className="text-foreground font-bold">{totalCount}</span> compras
+          </div>
+          
+          <div className="flex gap-2">
+            <button 
+              disabled={currentPage === 1 || loading}
+              onClick={() => setCurrentPage(prev => prev - 1)}
+              className="p-2 border border-border bg-background hover:bg-muted disabled:opacity-20 transition-colors"
+            >
+              <ChevronLeft size={16} />
+            </button>
+
+            <div className="flex items-center px-4 bg-background border border-border">
+              PÁGINA {currentPage} DE {Math.ceil(totalCount / ITEMS_PER_PAGE)}
+            </div>
+
+            <button 
+              disabled={currentPage * ITEMS_PER_PAGE >= totalCount || loading}
+              onClick={() => setCurrentPage(prev => prev + 1)}
+              className="p-2 border border-border bg-background hover:bg-muted disabled:opacity-20 transition-colors"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+
       </div>
 
       {/* MODAL NUEVA COMPRA */}
@@ -276,7 +373,7 @@ export default function ComprasPage() {
           <div className="bg-background border border-border w-full max-w-4xl p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200 overflow-y-auto max-h-[90vh]">
             <div className="flex justify-between items-center border-b border-border pb-4">
               <h2 className="text-sm font-mono font-bold uppercase tracking-widest flex items-center gap-2">
-                <Truck size={18} className="text-blue-500" /> Registrar_Entrada_de_Lote
+                <Truck size={18} className="text-blue-500" /> Registrar Entrada de Lote
               </h2>
               <button onClick={() => setShowModal(false)}><X size={24}/></button>
             </div>
@@ -414,7 +511,7 @@ export default function ComprasPage() {
               </div>
               <button onClick={guardarCompra} disabled={loading || itemsCompra.length === 0} className="bg-green-600 text-slate-950 px-10 py-4 font-mono font-bold text-xs uppercase flex items-center gap-2 hover:bg-green-500 disabled:opacity-30">
                 {loading ? <Loader2 className="animate-spin" size={16}/> : <Save size={16} />}
-                Confirmar_Ingreso_de_Mercancía
+                Confirmar Ingreso de Mercancía
               </button>
             </div>
           </div>
@@ -427,7 +524,7 @@ export default function ComprasPage() {
           <div className="bg-background border border-border w-full max-w-sm p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
               <div className="flex justify-between items-center border-b border-border pb-4">
                 <div>
-                  <h2 className="text-sm font-mono font-bold uppercase text-yellow-500">Registrar_Pago_Deuda</h2>
+                  <h2 className="text-sm font-mono font-bold uppercase text-yellow-500">Registrar Pago Deuda</h2>
                   <p className="text-[10px] font-mono text-muted-foreground uppercase italic">FACTURA: {selectedCompraParaAbono.numero_factura_proveedor || 'S/N'}</p>
                 </div>
                   <button onClick={() => setSelectedCompraParaAbono(null)}><X size={20}/></button>
@@ -479,7 +576,7 @@ export default function ComprasPage() {
             <div className="pt-4 flex gap-2">
               <button onClick={() => setSelectedCompraParaAbono(null)} className="flex-1 border border-border py-4 text-[10px] font-mono font-bold uppercase hover:bg-muted">Cancelar</button>
               <button onClick={handleRegistrarAbono} disabled={loading || montoAbonoManual <= 0} className="flex-1 bg-green-600 text-slate-950 py-4 text-[10px] font-mono font-bold uppercase hover:bg-green-500 flex items-center justify-center gap-2">
-                {loading ? <Loader2 className="animate-spin" size={14}/> : <Save size={14}/>} Confirmar_Abono
+                {loading ? <Loader2 className="animate-spin" size={14}/> : <Save size={14}/>} Confirmar Abono
               </button>
             </div>
           </div>

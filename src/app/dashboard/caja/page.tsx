@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   Wallet, PlusCircle, MinusCircle, Lock, Unlock,
-  ArrowDownCircle, ArrowUpCircle, Loader2, Receipt, AlertTriangle
+  ArrowDownCircle, ArrowUpCircle, Loader2, X, Receipt, AlertTriangle, RefreshCw
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,9 @@ export default function CajaPage() {
       total_recibos: 0
     },
     egresos: {
-      total_gastos: 0
+      efectivo: { monto: 0},
+      transferencia: { monto: 0},
+      total_egresos: 0
     },
     compras: {
       efectivo: { cantidad: 0, monto: 0 },
@@ -210,6 +212,7 @@ export default function CajaPage() {
       fetchCajaData();
     }
   };
+  
 
   const handleCloseCaja = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -238,7 +241,7 @@ export default function CajaPage() {
       fecha_cierre: new Date().toISOString(),
       total_ventas_efectivo: resumen.recibos_caja.efectivo.monto,
       total_ventas_transferencia: resumen.recibos_caja.transferencia.monto,
-      total_gastos: resumen.egresos.total_gastos,
+      total_gastos: resumen.egresos.total_egresos,
       monto_cierre_efectivo: contadoEfectivo,
       monto_cierre_transferencia: contadoTransf,
       diferencia_arqueo: diferenciaTotal, // Registro contable de diferencia total
@@ -272,7 +275,7 @@ export default function CajaPage() {
 
   const totalVentasBrutas = resumen?.ventas?.total_ventas_brutas || 0;
 
-  const totalEgresos = resumen?.egresos?.total_gastos || 0;
+  const totalEgresos = (resumen?.egresos?.total_egresos || 0) + (resumen?.devoluciones?.total_devoluciones || 0);
 
   if (loading) return <div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-green-600" /></div>;
 
@@ -291,6 +294,14 @@ export default function CajaPage() {
           </button>
         ) : (
           <div className="flex gap-2">
+            <button 
+              onClick={fetchCajaData} 
+              disabled={loading}
+              className="bg-muted border border-border px-4 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-muted/80 transition-colors"
+            >
+              <RefreshCw className={cn("text-blue-500", loading && "animate-spin")} size={14} /> 
+              {loading ? "ACTUALIZANDO..." : ""}
+            </button>
             <button onClick={() => setShowExpenseModal(true)} className="bg-muted border border-border px-4 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-red-500/10 hover:text-red-500 transition-colors">
               <MinusCircle size={14} /> REGISTRAR GASTO
             </button>
@@ -423,7 +434,17 @@ export default function CajaPage() {
       {showCloseModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <form onSubmit={handleCloseCaja} className="bg-background border border-border w-full max-w-md p-6 space-y-6">
-            <h2 className="text-sm font-mono font-bold uppercase border-b border-border pb-2">Arqueo_y_Cierre_de_Caja</h2>
+            {/* CABECERA CON BOTÓN X */}
+            <div className="flex justify-between items-center border-b border-border pb-2">
+              <h2 className="text-sm font-mono font-bold uppercase">Arqueo_y_Cierre_de_Caja</h2>
+              <button 
+                type="button" 
+                onClick={() => setShowCloseModal(false)} 
+                className="text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
 
             <div className="grid grid-cols-2 gap-4 bg-muted/50 p-4 border border-border">
               <div>

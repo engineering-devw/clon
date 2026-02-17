@@ -26,6 +26,7 @@ export default function HistorialVentasPage() {
   const [search, setSearch] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("todos");
   const [currentPage, setCurrentPage] = useState(1);
+  const [filtroFecha, setFiltroFecha] = useState("");
 
   // Estados para Re-impresión
   const [printData, setPrintData] = useState<any>(null);
@@ -51,6 +52,13 @@ export default function HistorialVentasPage() {
           pagos(monto, metodo_pago, banco_destino)
         `, { count: "exact" });
 
+
+      //Filtro por fecha
+      if(filtroFecha){
+        const inicioLocal = new Date (`${filtroFecha}T00:00:00`);
+        const finLocal = new Date (`${filtroFecha}T23:59:59`);
+        query = query.gte("creado_at", inicioLocal.toISOString()).lte("creado_at", finLocal.toISOString());
+      }
       // Filtro por Cliente (Nombre o Documento)
       if (search) {
         query = query.or(`nombre.ilike.%${search}%,numero_documento.ilike.%${search}%`,
@@ -78,7 +86,7 @@ export default function HistorialVentasPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, search, filtroEstado, supabase]);
+  }, [currentPage, search, filtroEstado, filtroFecha, supabase]);
 
   useEffect(() => { fetchVentas(); }, [fetchVentas]);
 
@@ -179,7 +187,7 @@ const handleAbonarVenta = async () => {
       {/* HEADER */}
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
-          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Historial_de_Ventas</h1>
+          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase"> Historial de Ventas</h1>
           <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">Registros encontrados: {totalCount}</p>
         </div>
         <button onClick={() => fetchVentas()} className="p-2 border border-border hover:bg-muted"><RotateCcw size={16} /></button>
@@ -204,14 +212,31 @@ const handleAbonarVenta = async () => {
           onChange={(e) => { setFiltroEstado(e.target.value); setCurrentPage(1); }}
         >
           <option value="todos">TODOS LOS ESTADOS</option>
-          <option value="pagada">PAGADAS (TOTAL)</option>
-          <option value="abono_parcial">CON ABONOS / DEUDAS</option>
-          <option value="anulada">ANULADAS</option>
+          <option value="pagada">PAGADAS </option>
+          <option value="abono_parcial">A CREDITO / DEUDAS</option>
+          <option value ="devuelta">DEVOLUCIONES</option>
+          
         </select>
 
-        <div className="flex items-center gap-2 px-3 py-2 bg-background border border-border">
-            <Calendar size={14} className="text-muted-foreground" />
-            <span className="text-[9px] font-mono text-muted-foreground uppercase">Filtrar por fecha (Próximamente)</span>
+        <div className="flex items-center gap-2 px-3 py-1 bg-background border border-border">
+          <Calendar size={14} className="text-muted-foreground" />
+          <input 
+            type="date" 
+            className="bg-transparent text-[10px] font-mono uppercase outline-none w-full cursor-pointer"
+            value={filtroFecha}
+            onChange={(e) => {
+              setFiltroFecha(e.target.value);
+              setCurrentPage(1); // Reiniciar a página 1 al filtrar
+            }}
+          />
+          {filtroFecha && (
+            <button 
+              onClick={() => setFiltroFecha("")} 
+              className="text-red-500 hover:bg-red-500/10 p-1"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -265,7 +290,8 @@ const handleAbonarVenta = async () => {
                       <span className={cn(
                         "text-[9px] px-2 py-0.5 font-bold uppercase",
                         v.estado === 'pagada' ? "bg-green-500/10 text-green-500" : 
-                        v.estado === 'abono_parcial' ? "bg-yellow-500/10 text-yellow-500" : "bg-red-500/10 text-red-500"
+                        v.estado === 'abono_parcial' ? "bg-yellow-500/10 text-yellow-500" : 
+                        v.estado === 'devuelta' ? "bg-blue-500/10 text-blue-500" : "bg-red-500/10 text-red-500"
                       )}>
                         {v.estado === 'abono_parcial' ? 'CON DEUDA' : v.estado}
                       </span>

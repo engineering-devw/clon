@@ -16,6 +16,7 @@ interface Producto {
   nombre: string;
   precio_costo: number;
   precio_venta: number;
+  precio_mayorista : number;
   stock: number;
   tipo: "montura" | "accesorio";
 }
@@ -74,6 +75,7 @@ export default function InventarioPage() {
       p_nombre: item.nombre,
       p_precio_costo: parseFloat(item.precio_costo),
       p_precio_venta: parseFloat(item.precio_venta),
+      p_precio_mayorista: parseFloat(item.precio_mayorista) || 0,
       p_stock: parseInt(item.stock),
       p_tipo: item.tipo
     });
@@ -144,6 +146,7 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         p_nombre: updates.nombre as string,
         p_precio_costo: parseFloat(updates.precio_costo as string),
         p_precio_venta: parseFloat(updates.precio_venta as string),
+        p_precio_mayorista: parseFloat(updates.precio_mayorista as string) || 0,
         p_stock: cantidadASumar, // Enviamos directamente lo que se quiere sumar (ej: 5)
         p_tipo: updates.tipo as string
       });
@@ -200,6 +203,7 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
               <th>Tipo</th>
               <th>Costo</th>
               <th>Venta</th>
+              <th>Mayorista</th>
               <th>Stock</th>
               <th className="text-right">Acciones</th>
             </tr>
@@ -214,6 +218,9 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
                 <td className="text-[10px] uppercase">{p.tipo}</td>
                 <td className="font-mono">${p.precio_costo.toLocaleString()}</td>
                 <td className="font-mono font-bold">${p.precio_venta.toLocaleString()}</td>
+                <td className="font-mono font-bold text-blue-600">
+                  ${(p.precio_mayorista || 0).toLocaleString()}
+                </td>
                 <td className={cn("font-mono font-bold", p.stock <= 5 ? "text-red-500" : "text-foreground")}>{p.stock}</td>
                 <td className="text-right">
                   <div className="flex justify-end gap-1">
@@ -262,6 +269,10 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase">Precio Venta</label>
                   <input name="precio_venta" type="number" step="0.01" defaultValue={editingProduct?.precio_venta} required className="w-full font-bold text-green-600" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase">Precio Mayorista</label>
+                  <input name="precio_mayorista" type="number" step="0.01" defaultValue={editingProduct?.precio_mayorista} required className="w-full font-bold text-blue-600" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">

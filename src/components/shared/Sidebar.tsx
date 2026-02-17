@@ -64,14 +64,14 @@ export function Sidebar() {
       <div className="p-4 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 bg-green-600 flex items-center justify-center font-bold text-slate-950 font-mono">
-            O
+            V
           </div>
           <div>
             <h1 className="text-sm font-mono font-bold text-foreground leading-none uppercase">
-              OPTICA_SYS
+              VISORIUM
             </h1>
             <span className="text-[10px] font-mono text-muted-foreground uppercase">
-              v1.0.2025
+              v1.0.2026
             </span>
           </div>
         </div>
@@ -120,7 +120,7 @@ export function Sidebar() {
           className="w-full flex items-center gap-3 px-3 py-2 text-xs font-mono text-red-400 hover:bg-red-950/30 transition-colors group"
         >
           <LogOut size={16} />
-          CERRAR_SESIÓN
+          CERRAR SESIÓN
         </button>
       </div>
     </aside>

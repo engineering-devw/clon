@@ -15,10 +15,10 @@ import { TicketPOS } from "@/components/pos/TicketPOS";
 const BILLETES = [1000, 2000, 5000, 10000, 20000, 50000, 100000];
 
 interface Product {
-  id: string; sku: string; nombre: string; precio_costo: number; precio_venta: number; stock: number; tipo: string;
+  id: string; sku: string; nombre: string; precio_costo: number; precio_venta: number; precio_mayorista: number; stock: number; tipo: string;
 }
-interface CartItem extends Product { cantidad: number; descuento_porc: number; }
-interface Cliente { id: string; numero_documento: string; nombre: string; }
+interface CartItem extends Product { cantidad: number; descuento_valor: number; }
+interface Cliente { id: string; numero_documento: string; nombre: string; distribuidor: boolean; }
 
 export default function POSPage() {
   const supabase = createClient();
@@ -53,7 +53,7 @@ export default function POSPage() {
      .select("*")
      .eq("numero_documento", "222222222222")
      .single();
-    if (cli) setSelectedCliente(cli);
+    if (cli) setSelectedCliente(cli as Cliente);
   }, [supabase]);
 
   useEffect(() => {
@@ -72,6 +72,7 @@ export default function POSPage() {
   };
 
   const addToCart = (product: Product) => {
+    const precioAAplicar = selectedCliente?.distribuidor ? product.precio_mayorista : product.precio_venta;
     setCart(prev => {
         const itemEnCarrito = prev.find(item => item.id === product.id);
         const cantidadActual = itemEnCarrito ? itemEnCarrito.cantidad : 0;
@@ -82,7 +83,7 @@ export default function POSPage() {
         if (itemEnCarrito) {
         return prev.map(item => item.id === product.id ? { ...item, cantidad: item.cantidad + 1 } : item);
         }
-        return [...prev, { ...product, cantidad: 1, descuento_porc: 0 }];
+        return [...prev, { ...product, precio_venta:precioAAplicar, cantidad: 1, descuento_valor: 0 }];
     });
     setSearchQuery("");
     setProducts([]);
@@ -92,7 +93,7 @@ export default function POSPage() {
 
   const searchClientes = async (term: string) => {
     if (term.length < 3) { setClienteResults([]); return; }
-    const { data } = await supabase.from("clientes").select("id, numero_documento, nombre").or(`nombre.ilike.%${term}%,numero_documento.ilike.%${term}%`).limit(5);
+    const { data } = await supabase.from("clientes").select("id, numero_documento, nombre, distribuidor").or(`nombre.ilike.%${term}%,numero_documento.ilike.%${term}%`).limit(5);
     if (data) setClienteResults(data);
    };
 
@@ -108,8 +109,12 @@ export default function POSPage() {
   };
 
   const calculateTotal = () => {
-    const sub = cart.reduce((acc, item) => acc + ((item.precio_venta * (1 - item.descuento_porc / 100)) * item.cantidad), 0);
-    return sub * (1 - descuentoGlobal / 100);
+    const sub = cart.reduce((acc, item) => {
+      const totalItem = (item.precio_venta * item.cantidad) - (item.descuento_valor || 0 );
+      return acc + totalItem;
+    }, 0);
+    const total = sub - (descuentoGlobal || 0);
+    return Math.max(0, total);
   };
 
   const totalFinal = calculateTotal();
@@ -132,14 +137,21 @@ const handleProcessSale = async () => {
 
   setLoading(true);
   try {
-    const saldoPendiente = Math.max(0, totalFinal - dineroTotalRecibido);
+    let transferenciaAplicada = transferenciaReal;
+    let efectivoAplicado = efectivoReal;
     
+    if(dineroTotalRecibido > totalFinal){
+      transferenciaAplicada = Math.min(transferenciaReal, totalFinal);
+      efectivoAplicado = totalFinal - transferenciaAplicada;
+    }
+    const dineroRealmentePagado = efectivoAplicado + transferenciaAplicada;
+    const saldoPendiente = Math.max(0, totalFinal - dineroRealmentePagado);
     // 1. Insertar la Venta (Cabecera)
     const { data: venta, error: vErr } = await supabase.from("ventas").insert({
       cliente_id: selectedCliente?.id,
       sesion_caja_id: activeSession.id,
       total_venta: totalFinal,
-      monto_pagado: dineroTotalRecibido,
+      monto_pagado: dineroRealmentePagado,
       saldo_pendiente: saldoPendiente,
       estado: saldoPendiente > 0 ? "abono_parcial" : "pagada",
       descuento_global: descuentoGlobal
@@ -149,18 +161,20 @@ const handleProcessSale = async () => {
 
     // 2. Insertar los Items de la Venta
     const { error: itemsErr } = await supabase.from("venta_items").insert(
-      cart.map(i => ({
+      cart.map(i => {
+        const subtotalItem = (i.precio_venta * i.cantidad) - (i.descuento_valor || 0);
+        return{
         venta_id: venta.id,
         producto_id: i.id,
         nombre_snapshot: i.nombre,
         cantidad: i.cantidad,
-        precio_unitario: i.precio_venta * (1 - i.descuento_porc / 100),
+        precio_unitario: subtotalItem / i.cantidad,
         precio_costo_snapshot: i.precio_costo, // Usamos el precio de costo real para el margen
-        descuento_porc: i.descuento_porc,
-        subtotal: (i.precio_venta * (1 - i.descuento_porc / 100)) * i.cantidad,
+        descuento_porc: i.descuento_valor,
+        subtotal: subtotalItem,
         precio_venta_original: i.precio_venta
-      }))
-    );
+      };
+    }));
 
     if (itemsErr) throw itemsErr;
 
@@ -171,7 +185,7 @@ const handleProcessSale = async () => {
       pagosToInsert.push({
         venta_id: venta.id,
         sesion_caja_id: activeSession.id,
-        monto: efectivoReal,
+        monto: efectivoAplicado,
         metodo_pago: "efectivo",
         tipo_pago: "venta" // Se queda como venta por ser el pago inicial
       });
@@ -181,7 +195,7 @@ const handleProcessSale = async () => {
       pagosToInsert.push({
         venta_id: venta.id,
         sesion_caja_id: activeSession.id,
-        monto: transferenciaReal,
+        monto: transferenciaAplicada,
         metodo_pago: "transferencia",
         banco_destino: bancoDestino,
         tipo_pago: "venta" // Se queda como venta por ser el pago inicial
@@ -197,8 +211,9 @@ const handleProcessSale = async () => {
     const infoTicket = {
       venta: { ...venta, descuento_global: descuentoGlobal },
       items: cart.map(i => ({ 
-        ...i, 
-        precio_unitario: i.precio_venta * (1 - (i.descuento_porc || 0) / 100) 
+        ...i,
+        descuento_valor: i.descuento_valor,
+        precio_unitario: (i.precio_venta * i.cantidad - (i.descuento_valor | 0)) / i.cantidad  
       })),
       pagos: { 
         efectivo: efectivoReal, 
@@ -270,7 +285,7 @@ const handleProcessSale = async () => {
                         <p className={cn("text-xs font-mono font-bold uppercase", activeIndex === index ? "text-white" : "text-foreground")}>{p.nombre}</p>
                         <p className={cn("text-[10px] uppercase", activeIndex === index ? "text-green-100" : "text-muted-foreground")}>SKU: {p.sku} | STOCK: {p.stock}</p>
                       </div>
-                      <span className="font-mono font-bold">${p.precio_venta.toLocaleString()}</span>
+                      <span className="font-mono font-bold">${(selectedCliente?.distribuidor ? p.precio_mayorista : p.precio_venta).toLocaleString()}</span>
                     </button>
                   ))}
                 </div>
@@ -280,13 +295,13 @@ const handleProcessSale = async () => {
 
           <div className="flex-1 border border-border bg-background overflow-y-auto">
             <table className="table-industrial">
-              <thead><tr><th>Producto</th><th>Cant.</th><th>Desc %</th><th>Subtotal</th><th className="text-right">#</th></tr></thead>
+              <thead><tr><th>Producto</th><th>Cant.</th><th>Desc $</th><th>Subtotal</th><th className="text-right">#</th></tr></thead>
               <tbody>{cart.map(item => (
                 <tr key={item.id} className="hover:bg-muted/30">
                   <td className="text-[10px] uppercase font-bold">{item.nombre}</td>
                   <td><div className="flex items-center gap-2"><button onClick={() => addToCart(item)} disabled={item.cantidad >= item.stock} className={cn("p-1 border border-border transition-colors", item.cantidad >= item.stock? "opacity-20 cursor-not-allowed bg-red-500/10": "hover:bg-muted")} ><Plus size={12}/></button><span className="font-mono text-xs w-4 text-center">{item.cantidad}</span><button onClick={() => setCart(prev => prev.map(i => i.id === item.id ? {...i, cantidad: Math.max(1, i.cantidad - 1)} : i))} className="p-1 border border-border hover:bg-muted"><Minus size={12}/></button></div></td>
-                  <td><input type="number" className="w-16 bg-muted border-none p-1 text-xs font-mono" value={item.descuento_porc || ""} placeholder="0" onChange={(e) => { const val = parseFloat(e.target.value); setCart(prev => prev.map(i => i.id === item.id ? {...i, descuento_porc: val || 0} : i))}} /></td>
-                  <td className="font-mono text-xs">${((item.precio_venta * (1 - item.descuento_porc / 100)) * item.cantidad).toLocaleString()}</td>
+                  <td><input type="number" className="w-20 bg-muted border-none p-1 text-xs font-mono" value={item.descuento_valor || ""} placeholder="$0" onChange={(e) => { const val = parseFloat(e.target.value); setCart(prev => prev.map(i => i.id === item.id ? {...i, descuento_valor: val || 0} : i))}} /></td>
+                  <td className="font-mono text-xs">${((item.precio_venta * item.cantidad) - (item.descuento_valor || 0 )).toLocaleString()}</td>
                   <td className="text-right"><button onClick={() => setCart(prev => prev.filter(i => i.id !== item.id))} className="text-red-500 p-2 hover:bg-red-500/10 transition-colors"><Trash2 size={16}/></button></td>
                 </tr>
               ))}</tbody>
@@ -325,8 +340,8 @@ const handleProcessSale = async () => {
                 </div>
             </div>   
           <div className="space-y-3 pt-4 border-t border-border">
-            <div className="flex justify-between text-xs font-mono text-muted-foreground uppercase"><span>Subtotal</span><span>${cart.reduce((acc, i) => acc + ((i.precio_venta * (1 - i.descuento_porc / 100)) * i.cantidad), 0).toLocaleString()}</span></div>
-            <div className="flex justify-between items-center text-xs font-mono uppercase"><span className="text-muted-foreground">Desc. Global %</span><input type="number" className="w-16 bg-background border border-border p-1 text-right font-mono" value={descuentoGlobal || ""} placeholder="0" onChange={(e) => setDescuentoGlobal(parseFloat(e.target.value) || 0)} /></div>
+            <div className="0flex justify-between text-xs font-mono text-muted-foreground uppercase"><span>Subtotal</span><span>${cart.reduce((acc, i) => acc + (i.precio_venta * i.cantidad), 0).toLocaleString()}</span></div>
+            <div className="flex justify-between items-center text-xs font-mono uppercase"><span className="text-muted-foreground">Desc. Global ($) </span><input type="number" className="w-16 bg-background border border-border p-1 text-right font-mono" value={descuentoGlobal || ""} placeholder="$ 0" onChange={(e) => setDescuentoGlobal(parseFloat(e.target.value) || 0)} /></div>
             <div className="pt-4 flex flex-col gap-1 border-t border-border"><span className="text-[10px] font-mono font-bold text-green-600 uppercase">Total_a_Recaudar</span><span className="text-4xl font-mono font-bold text-foreground tracking-tighter">${totalFinal.toLocaleString()}</span></div>
           </div>
           <button disabled={cart.length === 0 || !activeSession} onClick={() => { setMontoEfectivo(totalFinal); setShowPaymentModal(true); }} className="w-full bg-green-600 hover:bg-green-500 text-slate-950 py-5 font-mono font-bold text-sm uppercase flex items-center justify-center gap-3 disabled:opacity-30"><HandCoins size={20} /> Proceder al Pago</button>
@@ -349,7 +364,7 @@ const handleProcessSale = async () => {
                         </div>
                     </div>
                     <div className="space-y-4">
-                        <h3 className="text-[10px] font-mono font-bold text-blue-500 uppercase border-b border-blue-500/20 pb-1">02. Contacto_y_Ubicación</h3>
+                        <h3 className="text-[10px] font-mono font-bold text-green-600 uppercase border-b border-green-600/20 pb-1">02. Contacto_y_Ubicación</h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-1"><label className="text-[9px] font-mono text-muted-foreground uppercase">Teléfono</label><input name="telefono" placeholder="300..." className="w-full font-mono text-xs" /></div>
                             <div className="space-y-1"><label className="text-[9px] font-mono text-muted-foreground uppercase">Email</label><input name="email" type="email" placeholder="EMAIL" className="w-full font-mono text-xs" /></div>
@@ -358,7 +373,7 @@ const handleProcessSale = async () => {
                         </div>
                     </div>
                     <div className="space-y-4">
-                        <h3 className="text-[10px] font-mono font-bold text-yellow-600 uppercase border-b border-yellow-600/20 pb-1">03. Información_Fiscal</h3>
+                        <h3 className="text-[10px] font-mono font-bold text-green-600 uppercase border-b border-green-600/20 pb-1">03. Información_Fiscal</h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-1"><label className="text-[9px] font-mono text-muted-foreground uppercase">Régimen</label><select name="regimen" className="w-full font-mono text-[10px] bg-background border border-border p-2"><option value="simple">SIMPLE</option><option value="ordinario">ORDINARIO</option></select></div>
                             <div className="space-y-1"><label className="text-[9px] font-mono text-muted-foreground uppercase">Impuesto</label><select name="tipo_impuesto" className="w-full font-mono text-[10px] bg-background border border-border p-2"><option value="no responsable de iva">NO RESPONSABLE</option><option value="responsable de iva">RESPONSABLE</option></select></div>
@@ -377,10 +392,10 @@ const handleProcessSale = async () => {
       {showPaymentModal && (
         <div className="fixed inset-0 bg-slate-950/95 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-background border border-border w-full max-w-xl p-8 space-y-8 shadow-2xl">
-            <div className="flex justify-between items-center border-b border-border pb-4"><h2 className="text-sm font-mono font-bold uppercase tracking-widest">Terminal_de_Cobro</h2><button onClick={() => setShowPaymentModal(false)}><X size={24}/></button></div>
+            <div className="flex justify-between items-center border-b border-border pb-4"><h2 className="text-sm font-mono font-bold uppercase tracking-widest">Terminal de Cobro</h2><button onClick={() => setShowPaymentModal(false)}><X size={24}/></button></div>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => { setTipoOperacion("PAGO_TOTAL"); setMetodoPago("EFECTIVO"); setMontoEfectivo(totalFinal); setMontoTransferencia(0); }} className={cn("py-4 border font-mono text-[10px] uppercase", tipoOperacion === "PAGO_TOTAL" ? "border-green-600 bg-green-600/10 text-green-600" : "border-border text-slate-500")}><CheckCircle2 size={18} /> Pago_Total</button>
-              <button onClick={() => { setTipoOperacion("ABONO"); setMetodoPago("EFECTIVO"); setMontoEfectivo(0); setMontoTransferencia(0); }} className={cn("py-4 border font-mono text-[10px] uppercase", tipoOperacion === "ABONO" ? "border-yellow-600 bg-yellow-600/10 text-yellow-600" : "border-border text-slate-500")}><HandCoins size={18} /> Registrar_Abono</button>
+              <button onClick={() => { setTipoOperacion("PAGO_TOTAL"); setMetodoPago("EFECTIVO"); setMontoEfectivo(totalFinal); setMontoTransferencia(0); }} className={cn("py-4 border font-mono text-[10px] uppercase", tipoOperacion === "PAGO_TOTAL" ? "border-green-600 bg-green-600/10 text-green-600" : "border-border text-slate-500")}><CheckCircle2 size={18} /> Pago Total</button>
+              <button onClick={() => { setTipoOperacion("ABONO"); setMetodoPago("EFECTIVO"); setMontoEfectivo(0); setMontoTransferencia(0); }} className={cn("py-4 border font-mono text-[10px] uppercase", tipoOperacion === "ABONO" ? "border-yellow-600 bg-yellow-600/10 text-yellow-600" : "border-border text-slate-500")}><HandCoins size={18} /> CREDITO</button>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {["EFECTIVO", "TRANSFERENCIA", "MIXTO"].map((m: any) => (
@@ -391,15 +406,15 @@ const handleProcessSale = async () => {
               {(metodoPago === "EFECTIVO" || metodoPago === "MIXTO") && (
                 <div className="space-y-4">
                   <div className="flex justify-between items-center"><label className="text-[10px] font-mono text-green-600 font-bold uppercase">Efectivo Recibido</label><button onClick={() => setMontoEfectivo(0)}><RotateCcw size={14}/></button></div>
-                  <input type="number" className="w-full text-3xl font-mono bg-background text-green-600 font-bold p-2 outline-none border-b-2 border-green-600" value={montoEfectivo} onChange={(e) => setMontoEfectivo(parseFloat(e.target.value) || 0)} autoFocus />
+                  <input type="number" className="w-full text-3xl font-mono bg-background text-green-600 font-bold p-2 outline-none border-b-2 border-green-600" value={montoEfectivo || ""}  onChange={(e) => setMontoEfectivo(parseFloat(e.target.value) || 0)} autoFocus />
                   <div className="grid grid-cols-4 gap-1">{BILLETES.map(b => <button key={b} onClick={() => setMontoEfectivo(prev => prev + b)} className="bg-background border border-border py-2 text-[9px] font-mono hover:bg-green-600 hover:text-white transition-colors uppercase">+{(b/1000).toFixed(0)}k</button>)}</div>
                 </div>
               )}
               {(metodoPago === "TRANSFERENCIA" || metodoPago === "MIXTO") && (
                 <div className="space-y-4">
-                  <label className="text-[10px] font-mono text-blue-500 font-bold uppercase tracking-tighter">Transferencia</label>
-                  <input type="number" step="1000" min="0" className="w-full text-3xl font-mono bg-background text-blue-500 font-bold p-2 outline-none border-b-2 border-blue-600" value={montoTransferencia} onChange={(e) => setMontoTransferencia(parseFloat(e.target.value) || 0)} />
-                  <select className="w-full font-mono text-[10px] p-3 bg-background border border-border" value={bancoDestino} onChange={(e) => setBancoDestino(e.target.value)}><option value="">-- BANCO --</option><option value="NEQUI">NEQUI</option><option value="BANCOLOMBIA">BANCOLOMBIA</option><option value="DAVIPLATA">DAVIPLATA</option></select>
+                  <label className="text-[10px] font-mono text-green-500 font-bold uppercase tracking-tighter">Transferencia</label>
+                  <input type="number" step="1000" min="0" className="w-full text-3xl font-mono bg-background text-green-500 font-bold p-2 outline-none border-b-2 border-green-600" value={montoTransferencia || ""} onChange={(e) => setMontoTransferencia(parseFloat(e.target.value) || 0)} />
+                  <select className="w-full font-mono text-[10px] p-3 bg-background border border-border" value={bancoDestino} onChange={(e) => setBancoDestino(e.target.value)}><option value="">-- BANCO --</option><option value="NEQUI">NEQUI</option><option value="BANCOLOMBIA">BANCOLOMBIA</option><option value="DAVIPLATA">DAVIPLATA</option><option value="BANCO DE BOGOTA">BANCO DE BOGOTA</option><option value="BBVA">BBVA</option><option value="BANCO DE OCCIDENTE">BANCO DE OCCIDENTE</option><option value="BANCO AGRARIO">BANCO AGRARIO</option><option value="BANCO POPULAR">BANCO POPULAR</option></select>
                 </div>
               )}
             </div>
@@ -407,7 +422,7 @@ const handleProcessSale = async () => {
               <div className="bg-slate-900 p-4 border-l-4 border-green-600"><span className="text-[9px] font-mono text-slate-400 uppercase block tracking-widest">Total_Factura</span><span className="text-2xl font-mono font-bold text-white">${totalFinal.toLocaleString()}</span></div>
               <div className={cn("p-4 border-l-4", (montoEfectivo + montoTransferencia - totalFinal) >= 0 ? "bg-green-900/20 border-green-500" : "bg-red-900/20 border-red-500")}><span className="text-[9px] font-mono text-slate-400 uppercase block tracking-widest">Cambio_o_Diferencia</span><span className="text-2xl font-mono font-bold text-foreground">${Math.abs((montoEfectivo + montoTransferencia) - totalFinal).toLocaleString()}</span></div>
             </div>
-            <button onClick={handleProcessSale} disabled={loading} className="w-full bg-green-600 hover:bg-green-500 text-slate-950 py-5 font-mono font-bold uppercase flex items-center justify-center gap-3 transition-all">{loading ? <Loader2 className="animate-spin" size={20} /> : <Printer size={20} />}Confirmar_y_Imprimir</button>
+            <button onClick={handleProcessSale} disabled={loading} className="w-full bg-green-600 hover:bg-green-500 text-slate-950 py-5 font-mono font-bold uppercase flex items-center justify-center gap-3 transition-all">{loading ? <Loader2 className="animate-spin" size={20} /> : <Printer size={20} />}Confirmar e Imprimir</button>
           </div>
         </div>
       )}

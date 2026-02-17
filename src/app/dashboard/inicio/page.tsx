@@ -87,7 +87,7 @@ export default function InicioPage() {
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
           <h1 className="text-2xl font-mono font-bold uppercase tracking-tighter flex items-center gap-2">
-            <BarChart3 className="text-green-500" /> Analítica_General
+            <BarChart3 className="text-green-500" /> Análisis General
           </h1>
           <p className="text-[10px] font-mono text-muted-foreground uppercase">Resumen de operaciones y stock</p>
         </div>
@@ -141,7 +141,7 @@ export default function InicioPage() {
       <div className="border border-border bg-background p-6">
         <div className="flex items-center gap-2 mb-6 text-xs font-mono font-bold uppercase">
           <TrendingUp size={14} className="text-green-500" />
-          Tendencia de Ingresos
+          VENTAS
         </div>
         <div className="h-80">
           {ventasData.length > 0 ? (
@@ -168,7 +168,7 @@ export default function InicioPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* TOP PRODUCTOS */}
         <div className="border border-border bg-background p-6">
-          <h3 className="text-xs font-mono font-bold uppercase border-b border-border pb-3 mb-4">Productos Estrella</h3>
+          <h3 className="text-xs font-mono font-bold uppercase border-b border-border pb-3 mb-4">TOP PRODUCTOS</h3>
           <table className="w-full text-[10px] font-mono">
             <thead>
               <tr className="text-muted-foreground">
@@ -197,7 +197,6 @@ export default function InicioPage() {
               <tr className="text-muted-foreground">
                 <th className="text-left pb-2">PRODUCTO</th>
                 <th className="text-right pb-2">STOCK</th>
-                <th className="text-center pb-2">ESTADO</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -205,9 +204,6 @@ export default function InicioPage() {
                 <tr key={i}>
                   <td className="py-2 uppercase">{s.nombre}</td>
                   <td className="py-2 text-right text-red-500 font-bold">{s.stock}</td>
-                  <td className="py-2 text-center">
-                    <span className="bg-red-500/10 text-red-500 px-2 py-0.5 border border-red-500/20 text-[8px]">RECOGER</span>
-                  </td>
                 </tr>
               ))}
             </tbody>

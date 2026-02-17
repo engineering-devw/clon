@@ -30,6 +30,20 @@ export default function DevolucionesPage() {
 
   useEffect(() => { fetchSession(); }, [fetchSession]);
 
+  useEffect(() => {
+    if (selectedItem && ventaEncontrada && tipoDevolucion === "cliente") {
+      // REGLA 1: Si hay deuda, sugerimos limpiar la deuda primero
+      if (ventaEncontrada.saldo_pendiente > 0) {
+        setReturnMethod("credito_cliente");
+      } 
+      // REGLA 2: Si está pagada, sugerimos el método original (Efectivo o Transf)
+      else if (ventaEncontrada.pagos && ventaEncontrada.pagos.length > 0) {
+        const metodoOriginal = ventaEncontrada.pagos[0].metodo_pago;
+        setReturnMethod(metodoOriginal === 'efectivo' ? 'efectivo' : 'transferencia');
+      }
+    }
+  }, [selectedItem, ventaEncontrada, tipoDevolucion]);
+
   const buscarFactura = async () => {
     if (!ticketSearch) return;
     setLoading(true);
@@ -37,7 +51,7 @@ export default function DevolucionesPage() {
       if (tipoDevolucion === "cliente") {
         const { data, error } = await supabase
           .from("ventas")
-          .select("*, clientes(nombre), venta_items(*)")
+          .select("*, clientes(nombre), venta_items(*), pagos(metodo_pago)")
           .eq("consecutivo", parseInt(ticketSearch))
           .single();
         if (error) throw new Error("Factura no localizada.");
@@ -46,7 +60,7 @@ export default function DevolucionesPage() {
       } else {
         const { data, error } = await supabase
           .from("compras")
-          .select("*, proveedores(nombre), compra_items(*)")
+          .select("*, proveedores(nombre), compra_items(*, productos(nombre))")
           .eq("numero_factura_proveedor", ticketSearch)
           .single();
         if (error) throw new Error("Compra no localizada.");
@@ -59,6 +73,8 @@ export default function DevolucionesPage() {
       setLoading(false);
     }
   };
+
+
 
   const precioUnitario = tipoDevolucion === "cliente" ? selectedItem?.precio_unitario : selectedItem?.precio_costo_unitario;
   const montoTotalDevolucion = selectedItem ? precioUnitario * qtyToReturn : 0;
@@ -98,6 +114,14 @@ export default function DevolucionesPage() {
           motivo: reason.toUpperCase()
         });
         if (devError) throw devError;
+        const { error: updateError } = await supabase
+        .from("ventas")
+        .update({
+          estado: "devuelta"
+        })
+        .eq("id", ventaEncontrada.id);
+        if(updateError) throw updateError;
+
         if (returnMethod === "credito_cliente") {
           await supabase.from("ventas").update({ saldo_pendiente: Math.max(0, ventaEncontrada.saldo_pendiente - montoTotalDevolucion) }).eq("id", ventaEncontrada.id);
         }
@@ -129,6 +153,7 @@ export default function DevolucionesPage() {
       }
 
       toast.success("DEVOLUCIÓN REGISTRADA");
+      setQtyToReturn(1);
       setVentaEncontrada(null);
       setCompraEncontrada(null);
       setSelectedItem(null);
@@ -200,7 +225,7 @@ export default function DevolucionesPage() {
             <tbody>
               {(ventaEncontrada?.venta_items || compraEncontrada?.compra_items).map((item: any) => (
                 <tr key={item.id}>
-                  <td className="text-[10px] uppercase font-bold">{item.nombre_snapshot || 'PRODUCTO'}</td>
+                  <td className="text-[10px] uppercase font-bold">{item.nombre_snapshot || item.productos?.nombre  || 'PRODUCTO SIN NOMBRE'}</td>
                   <td className="font-mono">{item.cantidad}</td>
                   <td className="font-mono">${(item.precio_unitario || item.precio_costo_unitario).toLocaleString()}</td>
                   <td>
@@ -264,15 +289,18 @@ export default function DevolucionesPage() {
 
               {tipoDevolucion === "cliente" && (
                 <div>
+                  <p className="text-[9px] font-mono text-yellow-600 mb-1 uppercase font-bold italic">
+                    Sugerencia: Venta realizada originalmente por {ventaEncontrada.saldo_pendiente > 0 ? 'CRÉDITO' : 'CONTADO'}
+                  </p>
                     <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Método de Reembolso</label>
                     <select 
                     className="w-full p-3 font-mono text-xs border border-border bg-muted"
                     value={returnMethod}
                     onChange={(e: any) => setReturnMethod(e.target.value)}
                     >
-                    <option value="credito_cliente">CREDITO (RESTAR DE LA DEUDA)</option>
-                    <option value="efectivo">EFECTIVO (RESTAR DE CAJA)</option>
-                    <option value="transferencia">TRANSFERENCIA (RESTAR DE BANCOS)</option>
+                    <option value="credito_cliente">CREDITO </option>
+                    <option value="efectivo">EFECTIVO </option>
+                    <option value="transferencia">TRANSFERENCIA </option>
                     </select>
                 </div>
               )}
@@ -284,7 +312,7 @@ export default function DevolucionesPage() {
                   rows={2}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="EJ: PRODUCTO DEFECTUOSO / VENCIDO..."
+                  placeholder="EJ: PRODUCTO DEFECTUOSO..."
                 />
               </div>
             </div>
