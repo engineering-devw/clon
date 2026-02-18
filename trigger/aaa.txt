@@ -5,50 +5,67 @@ DECLARE
 BEGIN
      WITH ventas_data AS (
         SELECT
-            -- TOTAL FACTURADO ORIGINAL
             COALESCE((SELECT SUM(total_venta) FROM ventas 
                       WHERE sesion_caja_id = p_sesion_id AND estado != 'anulada'), 0) AS total_ventas_brutas,
-
-            -- PAGO INICIAL EFECTIVO
+            -- Montos de pagos iniciales
             COALESCE((SELECT SUM(p.monto) FROM pagos p JOIN ventas v ON p.venta_id = v.id 
                       WHERE p.sesion_caja_id = p_sesion_id AND v.sesion_caja_id = p_sesion_id 
                       AND p.metodo_pago = 'efectivo' AND p.tipo_pago = 'venta'), 0) AS efectivo_inicial,
-
-            -- PAGO INICIAL TRANSFERENCIA
             COALESCE((SELECT SUM(p.monto) FROM pagos p JOIN ventas v ON p.venta_id = v.id 
                       WHERE p.sesion_caja_id = p_sesion_id AND v.sesion_caja_id = p_sesion_id 
                       AND p.metodo_pago = 'transferencia' AND p.tipo_pago = 'venta'), 0) AS transferencia_inicial,
-
+            -- Conteos (Cantidades)
+            -- Efectivo: Cuenta cuántos pagos en efectivo hubo (Ventas 3, 4 y 5) = 3
+            COALESCE((SELECT COUNT(DISTINCT v.id) FROM pagos p JOIN ventas v ON p.venta_id = v.id 
+                      WHERE p.sesion_caja_id = p_sesion_id AND p.metodo_pago = 'efectivo' AND p.tipo_pago = 'venta'), 0) AS efectivo_qty,
+            -- Transferencia: Cuenta cuántos pagos en transferencia hubo (Ventas 2 y 5) = 2
+            COALESCE((SELECT COUNT(DISTINCT v.id) FROM pagos p JOIN ventas v ON p.venta_id = v.id 
+                      WHERE p.sesion_caja_id = p_sesion_id AND p.metodo_pago = 'transferencia' AND p.tipo_pago = 'venta'), 0) AS transferencia_qty,
+            -- Crédito: Cuenta cuántas facturas tienen saldo pendiente (Ventas 1, 2, 4 y 5) = 4
+            COALESCE((SELECT COUNT(*) FROM ventas WHERE sesion_caja_id = p_sesion_id AND saldo_pendiente > 0 AND estado != 'anulada'), 0) AS credito_qty,          
             (SELECT COUNT(*) FROM ventas WHERE sesion_caja_id = p_sesion_id AND estado != 'anulada') AS total_facturas
     ),
     recibos_data AS (
         SELECT
             COALESCE((SELECT SUM(monto) FROM pagos WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'efectivo' AND tipo_pago = 'abono'), 0) AS efectivo_monto,
-            COALESCE((SELECT SUM(monto) FROM pagos WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'transferencia' AND tipo_pago = 'abono'), 0) AS transferencia_monto
+            COALESCE((SELECT COUNT(*) FROM pagos WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'efectivo' AND tipo_pago = 'abono'), 0) AS efectivo_qty,
+            COALESCE((SELECT SUM(monto) FROM pagos WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'transferencia' AND tipo_pago = 'abono'), 0) AS transferencia_monto,
+            COALESCE((SELECT COUNT(*) FROM pagos WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'transferencia' AND tipo_pago = 'abono'), 0) AS transferencia_qty
     ),
     devoluciones_data AS (
         SELECT
             COALESCE((SELECT SUM(monto_devuelto) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'credito_cliente'), 0) AS credito_monto,
+            COALESCE((SELECT COUNT(*) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'credito_cliente'), 0) AS credito_qty,
             COALESCE((SELECT SUM(monto_devuelto) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'efectivo'), 0) AS efectivo_monto,
-            COALESCE((SELECT SUM(monto_devuelto) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'transferencia'), 0) AS transferencia_monto
-    ),compras_data AS (
+            COALESCE((SELECT COUNT(*) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'efectivo'), 0) AS efectivo_qty,
+            COALESCE((SELECT SUM(monto_devuelto) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'transferencia'), 0) AS transferencia_monto,
+            COALESCE((SELECT COUNT(*) FROM devoluciones WHERE sesion_caja_id = p_sesion_id AND metodo_pago = 'transferencia'), 0) AS transferencia_qty
+    ),
+    compras_data AS (
         SELECT
-            -- Crédito: Deuda que adquiriste HOY con los proveedores
-            COALESCE((SELECT SUM(saldo_pendiente) FROM compras WHERE sesion_caja_id = p_sesion_id), 0) AS credito_monto,
-            
-            -- Efectivo: Dinero que sacaste HOY de la caja para proveedores (compras nuevas o abonos)
-            COALESCE((SELECT SUM(monto) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo = 'compra_mercancia' AND metodo_pago = 'efectivo'), 0) AS efectivo_monto,
-            (SELECT COUNT(*) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo = 'compra_mercancia' AND metodo_pago = 'efectivo') AS efectivo_cantidad,
-
-            -- Transferencia: Dinero que sacaste HOY del banco para proveedores
-            COALESCE((SELECT SUM(monto) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo = 'compra_mercancia' AND metodo_pago = 'transferencia'), 0) AS transferencia_monto,
-            (SELECT COUNT(*) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo = 'compra_mercancia' AND metodo_pago = 'transferencia') AS transferencia_cantidad
+            COALESCE(SUM(total_compra), 0) AS total_bruto_facturado,
+            COALESCE(SUM(total_compra) FILTER (WHERE metodo_pago = 'credito'), 0) AS credito_monto,
+            COALESCE(SUM(total_compra) FILTER (WHERE metodo_pago = 'efectivo'), 0) AS efectivo_monto,
+            COALESCE(SUM(total_compra) FILTER (WHERE metodo_pago = 'transferencia'), 0) AS transferencia_monto,
+            COUNT(*) FILTER (WHERE metodo_pago = 'efectivo') as efectivo_qty,
+            COUNT(*) FILTER (WHERE metodo_pago = 'transferencia') as transferencia_qty
+        FROM compras 
+        WHERE sesion_caja_id = p_sesion_id 
+    ),  
+    dev_prov_data AS (
+        SELECT 
+            COALESCE(SUM(monto_descontado_deuda), 0) as credito_monto,
+            COALESCE(SUM(monto_a_favor_caja) FILTER (WHERE metodo_pago = 'efectivo'), 0) as efectivo_monto,
+            COALESCE(SUM(monto_a_favor_caja) FILTER (WHERE metodo_pago = 'transferencia'), 0) as transferencia_monto
+        FROM devoluciones_compras 
+        WHERE sesion_caja_id = p_sesion_id
     ),
     egresos_data AS (
         SELECT
-            -- Suma de GASTOS + COMPRAS (Excluye Devoluciones de clientes por solicitud)
             COALESCE((SELECT SUM(monto) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo IN ('gasto', 'compra_mercancia') AND metodo_pago = 'efectivo'), 0) AS efectivo_monto,
-            COALESCE((SELECT SUM(monto) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo IN ('gasto', 'compra_mercancia') AND metodo_pago = 'transferencia'), 0) AS transferencia_monto
+            COALESCE((SELECT COUNT(*) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo IN ('gasto', 'compra_mercancia') AND metodo_pago = 'efectivo'), 0) AS efectivo_qty,
+            COALESCE((SELECT SUM(monto) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo IN ('gasto', 'compra_mercancia') AND metodo_pago = 'transferencia'), 0) AS transferencia_monto,
+            COALESCE((SELECT COUNT(*) FROM gastos_devoluciones WHERE sesion_caja_id = p_sesion_id AND tipo IN ('gasto', 'compra_mercancia') AND metodo_pago = 'transferencia'), 0) AS transferencia_qty
     ),
     arqueo_provisional AS (
         SELECT
@@ -66,46 +83,50 @@ BEGIN
     SELECT json_build_object(
         'ventas', json_build_object(
             'total_ventas_brutas', v.total_ventas_brutas,
-            'credito', json_build_object('monto', (v.total_ventas_brutas - (v.efectivo_inicial + v.transferencia_inicial))),
-            'efectivo', json_build_object('monto', v.efectivo_inicial),
-            'transferencia', json_build_object('monto', v.transferencia_inicial),
+            -- AQUÍ ESTABA LA CLAVE: Añadir 'cantidad' : v.credito_qty
+            'credito', json_build_object('monto', (v.total_ventas_brutas - (v.efectivo_inicial + v.transferencia_inicial)), 'cantidad', v.credito_qty),
+            'efectivo', json_build_object('monto', v.efectivo_inicial, 'cantidad', v.efectivo_qty),
+            'transferencia', json_build_object('monto', v.transferencia_inicial, 'cantidad', v.transferencia_qty),
             'total_facturas', v.total_facturas
         ),
         'recibos_caja', json_build_object(
-            'efectivo', json_build_object('monto', r.efectivo_monto),
-            'transferencia', json_build_object('monto', r.transferencia_monto),
+            'efectivo', json_build_object('monto', r.efectivo_monto, 'cantidad', r.efectivo_qty),
+            'transferencia', json_build_object('monto', r.transferencia_monto, 'cantidad', r.transferencia_qty),
             'total_recibos', (r.efectivo_monto + r.transferencia_monto)
         ),
         'devoluciones', json_build_object(
-            'credito', json_build_object('monto', d.credito_monto),
-            'efectivo', json_build_object('monto', d.efectivo_monto),
-            'transferencia', json_build_object('monto', d.transferencia_monto),
+            'credito', json_build_object('monto', d.credito_monto, 'cantidad', d.credito_qty),
+            'efectivo', json_build_object('monto', d.efectivo_monto, 'cantidad', d.efectivo_qty),
+            'transferencia', json_build_object('monto', d.transferencia_monto, 'cantidad', d.transferencia_qty),
             'total_devoluciones', (d.efectivo_monto + d.transferencia_monto)
         ),
         'compras', json_build_object(
             'credito', json_build_object('monto', c.credito_monto),
-            'efectivo', json_build_object('monto', c.efectivo_monto),
-            'transferencia', json_build_object('monto', c.transferencia_monto),
-            'total_compras', (c.credito_monto + c.efectivo_monto + c.transferencia_monto)
+            'efectivo', json_build_object('monto', c.efectivo_monto, 'cantidad', c.efectivo_qty),
+            'transferencia', json_build_object('monto', c.transferencia_monto, 'cantidad', c.transferencia_qty),
+            'total_compras', c.total_bruto_facturado
+        ),   
+        'dev_prov', json_build_object(
+            'credito', json_build_object('monto', dp.credito_monto),
+            'efectivo', json_build_object('monto', dp.efectivo_monto),
+            'transferencia', json_build_object('monto', dp.transferencia_monto),
+            'total', (dp.credito_monto + dp.efectivo_monto + dp.transferencia_monto)
         ),
         'egresos', json_build_object(
-            'efectivo', json_build_object('monto', e.efectivo_monto),
-            'transferencia', json_build_object('monto', e.transferencia_monto),
+            'efectivo', json_build_object('monto', e.efectivo_monto, 'cantidad', e.efectivo_qty),
+            'transferencia', json_build_object('monto', e.transferencia_monto, 'cantidad', e.transferencia_qty),
             'total_egresos', (e.efectivo_monto + e.transferencia_monto)
         ),
         'resumen_neto', json_build_object(
-            -- Ventas Credito - Devoluciones Credito - Compras Credito
-            'credito', ( (v.total_ventas_brutas - (v.efectivo_inicial + v.transferencia_inicial)) - d.credito_monto - c.credito_monto ),
-            -- (Ventas Transf + Recibos Transf) - (Devoluciones Transf + Egresos Transf)
-            'transferencia', ( (v.transferencia_inicial + r.transferencia_monto) - (d.transferencia_monto + e.transferencia_monto) ),
-            -- (Ventas Efec + Recibos Efec) - (Devoluciones Efec + Egresos Efec)
-            'efectivo', ( (v.efectivo_inicial + r.efectivo_monto) - (d.efectivo_monto + e.efectivo_monto) )
+            'credito', ( ((v.total_ventas_brutas - (v.efectivo_inicial + v.transferencia_inicial)) - d.credito_monto) - ((c.total_bruto_facturado - (c.efectivo_monto + c.transferencia_monto)) - dp.credito_monto) ),
+            'transferencia', ( (v.transferencia_inicial + r.transferencia_monto + dp.transferencia_monto) - (d.transferencia_monto + e.transferencia_monto) ),
+            'efectivo', ( (v.efectivo_inicial + r.efectivo_monto + dp.efectivo_monto) - (d.efectivo_monto + e.efectivo_monto + c.efectivo_monto) )
         ),
         'arqueo', json_build_object(
             'efectivo_esperado', a.efectivo_esperado,
             'bancos_esperado', a.bancos_esperado
         )
-    ) INTO resultado FROM ventas_data v, recibos_data r, devoluciones_data d, compras_data c, egresos_data e, arqueo_provisional a;
+    ) INTO resultado FROM ventas_data v, recibos_data r, devoluciones_data d, compras_data c, dev_prov_data dp, egresos_data e, arqueo_provisional a;
     RETURN resultado;
 END;
 $$ LANGUAGE plpgsql;

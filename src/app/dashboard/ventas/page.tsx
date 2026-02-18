@@ -120,7 +120,7 @@ const preparePrint = async (venta: any) => {
       items: items.map(item => ({
         nombre: item.nombre_snapshot, // Usamos el nombre guardado
         cantidad: item.cantidad,
-        precio_venta: item.precio_costo_snapshot || (item.precio_unitario / (1 - item.descuento_porc / 100)), // Reconstrucción del precio
+        precio_venta: item.precio_venta_original, // Reconstrucción del precio
         precio_unitario: item.precio_unitario,
         descuento_porc: item.descuento_porc
       })),
