@@ -255,11 +255,11 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
             <form onSubmit={editingProduct ? handleEditSubmit : handleManualSubmit} className="space-y-4">
               <div className="space-y-1">
                 <label className="text-[10px] font-mono text-muted-foreground uppercase">SKU / CÓDIGO</label>
-                <input name="sku" defaultValue={editingProduct?.sku} disabled={!!editingProduct} placeholder="EJE: MON-001" required className="w-full" />
+                <input name="sku" defaultValue={editingProduct?.sku} disabled={!!editingProduct} placeholder="EJE: MO00001 / AC0001" required className="w-full" />
               </div>
               <div className="space-y-1">
                 <label className="text-[10px] font-mono text-muted-foreground uppercase">Nombre del Producto</label>
-                <input name="nombre" defaultValue={editingProduct?.nombre} placeholder="DESCRIPCIÓN" required className="w-full uppercase" />
+                <input name="nombre" defaultValue={editingProduct?.nombre} placeholder="nOMBRE" required className="w-full uppercase" />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">

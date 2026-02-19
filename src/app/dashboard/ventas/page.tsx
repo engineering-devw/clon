@@ -44,33 +44,35 @@ export default function HistorialVentasPage() {
   const fetchVentas = useCallback(async () => {
     setLoading(true);
     try {
+      // 1. Consultamos a la VISTA en lugar de la tabla directa
+      // Esto permite buscar por nombre de cliente y número de factura fácilmente
       let query = supabase
-        .from("ventas")
+        .from("vista_ventas_historial")
         .select(`
           *,
-          clientes!inner(nombre, numero_documento),
           pagos(monto, metodo_pago, banco_destino)
         `, { count: "exact" });
 
-
-      //Filtro por fecha
-      if(filtroFecha){
-        const inicioLocal = new Date (`${filtroFecha}T00:00:00`);
-        const finLocal = new Date (`${filtroFecha}T23:59:59`);
+      // 2. Filtro por fecha
+      if (filtroFecha) {
+        const inicioLocal = new Date(`${filtroFecha}T00:00:00`);
+        const finLocal = new Date(`${filtroFecha}T23:59:59`);
         query = query.gte("creado_at", inicioLocal.toISOString()).lte("creado_at", finLocal.toISOString());
       }
-      // Filtro por Cliente (Nombre o Documento)
+
+      // 3. Filtro de búsqueda (Funciona para Nombre, Cédula o # Factura)
       if (search) {
-        query = query.or(`nombre.ilike.%${search}%,numero_documento.ilike.%${search}%`,
-            { foreignTable: 'clientes'}         
-        );
+        const term = `%${search}%`;
+        // 'factura_numero' es el consecutivo convertido a texto en la vista SQL
+        query = query.or(`factura_numero.ilike.${term},cliente_nombre.ilike.${term},cliente_documento.ilike.${term}`);
       }
 
-      // Filtro por Estado (Pagada, Abono, Anulada)
+      // 4. Filtro por Estado
       if (filtroEstado !== "todos") {
         query = query.eq("estado", filtroEstado);
       }
 
+      // 5. Paginación
       const from = (currentPage - 1) * ITEMS_PER_PAGE;
       const to = from + ITEMS_PER_PAGE - 1;
 
@@ -79,9 +81,22 @@ export default function HistorialVentasPage() {
         .order("creado_at", { ascending: false });
 
       if (error) throw error;
-      setVentas(data || []);
+
+      // --- EL AJUSTE IMPORTANTE AQUÍ ---
+      // Re-estructuramos los datos para que el HTML (v.clientes.nombre) siga funcionando
+      const ventasFormateadas = (data || []).map((v) => ({
+        ...v,
+        clientes: {
+          nombre: v.cliente_nombre,
+          numero_documento: v.cliente_documento
+        }
+      }));
+
+      setVentas(ventasFormateadas);
       setTotalCount(count || 0);
+
     } catch (error: any) {
+      console.error("Error completo:", error);
       toast.error("Error al cargar historial: " + error.message);
     } finally {
       setLoading(false);
@@ -199,7 +214,7 @@ const handleAbonarVenta = async () => {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
           <input 
             type="text" 
-            placeholder="BUSCAR POR CLIENTE O CÉDULA..." 
+            placeholder="BUSCAR POR CLIENTE/CÉDULA O # FACT..." 
             className="w-full pl-10 bg-background border border-border py-2 text-xs font-mono"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}

@@ -44,14 +44,15 @@ BEGIN
     compras_data AS (
         SELECT
             COALESCE(SUM(total_compra), 0) AS total_bruto_facturado,
-            COALESCE(SUM(total_compra) FILTER (WHERE metodo_pago = 'credito'), 0) AS credito_monto,
-            COALESCE(SUM(total_compra) FILTER (WHERE metodo_pago = 'efectivo'), 0) AS efectivo_monto,
-            COALESCE(SUM(total_compra) FILTER (WHERE metodo_pago = 'transferencia'), 0) AS transferencia_monto,
-            COUNT(*) FILTER (WHERE metodo_pago = 'efectivo') as efectivo_qty,
-            COUNT(*) FILTER (WHERE metodo_pago = 'transferencia') as transferencia_qty
+            -- Crédito = lo que NO se pagó en efectivo ni transferencia al momento de la compra
+            COALESCE(SUM(total_compra - monto_efectivo - monto_transferencia), 0) AS credito_monto,
+            COALESCE(SUM(monto_efectivo), 0) AS efectivo_monto,
+            COALESCE(SUM(monto_transferencia), 0) AS transferencia_monto,
+            COUNT(*) FILTER (WHERE monto_efectivo > 0) AS efectivo_qty,
+            COUNT(*) FILTER (WHERE monto_transferencia > 0) AS transferencia_qty
         FROM compras 
         WHERE sesion_caja_id = p_sesion_id 
-    ),  
+    ),
     dev_prov_data AS (
         SELECT 
             COALESCE(SUM(monto_descontado_deuda), 0) as credito_monto,

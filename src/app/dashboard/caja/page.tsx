@@ -81,7 +81,7 @@ export default function CajaPage() {
         .from("sesiones_caja")
         .select("*")
         .eq("estado", "abierta")
-        .single();
+        .maybeSingle();
 
       if (session) {
         setActiveSession(session);
@@ -103,10 +103,10 @@ export default function CajaPage() {
           }
         }
 
-         // 3. Obtener últimos movimientos (CORREGIDO y MEJORADO)
+         // 3. Obtener últimos movimientos 
         const { data: pagos } = await supabase
           .from("pagos")
-          .select("monto, metodo_pago, creado_at, tipo_pago")
+          .select("monto, metodo_pago, creado_at, tipo_pago, ventas!pagos_venta_id_fkey(consecutivo)")
           .eq("sesion_caja_id", session.id)
           .order("creado_at", { ascending: false });
 
@@ -118,7 +118,7 @@ export default function CajaPage() {
 
         const { data: devoluciones } = await supabase
           .from("devoluciones")
-          .select("monto_devuelto, metodo_pago, creado_at, motivo")
+          .select("monto_devuelto, metodo_pago, creado_at, motivo, ventas!devoluciones_venta_id_fkey(consecutivo)")
           .eq("sesion_caja_id", session.id)
           .order("creado_at", { ascending: false });
 
@@ -130,27 +130,38 @@ export default function CajaPage() {
 
         const { data: devolucionesCompras } = await supabase
           .from("devoluciones_compras")
-          .select("monto_devuelto, metodo_pago, creado_at, motivo")
+          // Traemos el número de factura desde la tabla compras vinculada
+          .select("monto_devuelto, metodo_pago, creado_at, motivo, compras!devoluciones_compras_compra_id_fkey(numero_factura_proveedor)")
           .eq("sesion_caja_id", session.id)
           .order("creado_at", { ascending: false });
 
         const combined = [
-          ...(pagos || []).map(p => ({ 
-            ...p, 
-            categoria: 'INGRESO', 
-            monto: p.monto 
-          })),
+          ...(pagos || []).map(p => {
+            const consecutivo = (p.ventas as any)?.consecutivo || (p.ventas as any)?.[0]?.consecutivo;
+            return {
+              ...p,
+              categoria: 'INGRESO',
+              monto: p.monto,
+              motivo: `${p.tipo_pago === 'abono' ? 'ABONO' : 'VENTA'} FAC: #${consecutivo?.toString().padStart(6, '0') || 'S/N'}`
+            };
+          }),
+            
           ...(gastos || []).map(g => ({ 
             ...g, 
             categoria: 'EGRESO', 
-            monto: g.monto 
+            monto: g.monto,
+            motivo: g.motivo 
           })),
-          ...(devoluciones || []).map(d => ({ 
-            ...d, 
-            categoria: 'EGRESO', 
-            tipo_pago: 'DEVOLUCION CLIENTE', 
-            monto: d.monto_devuelto 
-          })),
+          ...(devoluciones || []).map(d => {
+            const consecutivo = (d.ventas as any)?.consecutivo || (d.ventas as any)?.[0]?.consecutivo;
+            return {
+              ...d,
+              categoria: 'EGRESO',
+              tipo_pago: 'DEVOLUCION CLIENTE',
+              monto: d.monto_devuelto,
+              motivo: `DEV. FAC: #${consecutivo?.toString().padStart(6, '0') || 'S/N'}`
+            };
+          }),
           ...(comprasData || []).map(c => ({ 
             ...c, 
             categoria: 'EGRESO', 
@@ -158,12 +169,18 @@ export default function CajaPage() {
             monto: c.total_compra,
             motivo: c.numero_factura_proveedor || 'COMPRA MERCANCÍA'
           })),
-          ...(devolucionesCompras || []).map(dc => ({ 
-            ...dc, 
-            categoria: 'INGRESO', 
-            tipo_pago: 'DEVOLUCION PROVEEDOR', 
-            monto: dc.monto_devuelto 
-          }))
+          ...(devolucionesCompras || []).map(dc => {
+            // Extraemos el número de factura del proveedor (manejando objeto o arreglo)
+            const facturaProv = (dc.compras as any)?.numero_factura_proveedor || (dc.compras as any)?.[0]?.numero_factura_proveedor;
+            
+            return { 
+              ...dc, 
+              categoria: 'INGRESO', 
+              tipo_pago: 'DEVOLUCION PROVEEDOR', 
+              monto: dc.monto_devuelto,
+              motivo: `DEV. COMPRA: ${facturaProv || 'S/N'}`
+            };
+          })
         ].sort((a, b) => new Date(b.creado_at).getTime() - new Date(a.creado_at).getTime());
 
         setMovimientos(combined.slice(0, 10));

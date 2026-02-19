@@ -33,6 +33,7 @@ const menuItems = [
     group: "Inventario", 
     items: [
       { name: "Productos", icon: Package, href: "/dashboard/inventario" },
+      { name: "Movimiento de inventario", icon:History, href: "/dashboard/inventario/historial"},
       { name: "Proveedores", icon: Truck, href: "/dashboard/proveedores" },
       { name: "Compras", icon: CircleDollarSign, href: "/dashboard/compras" },
     ]
@@ -40,9 +41,10 @@ const menuItems = [
   { 
     group: "Administración", 
     items: [
-      { name: "Caja y Finanzas", icon: Wallet, href: "/dashboard/caja" },
+      { name: "Caja ", icon: Wallet, href: "/dashboard/caja" },
       { name: "Devoluciones", icon: History, href: "/dashboard/devoluciones"},
-      { name: "Clientes", icon: Users, href: "/dashboard/clientes" },
+      { name: "Historial devoluciones", icon: Scroll, href: "/dashboard/devoluciones/historial"},
+      { name: "Terceros", icon: Users, href: "/dashboard/clientes" },
       
     ]
   }

@@ -116,11 +116,11 @@ export default function ClientesPage() {
       {/* HEADER */}
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
-          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Directorio_Clientes</h1>
-          <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">Base de datos centralizada de pacientes y aliados</p>
+          <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Directorio Clientes</h1>
+          <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">Base de datos centralizada de CLIENTES y aliados</p>
         </div>
         <button onClick={() => { setEditingCliente(null); setShowModal(true); }} className="bg-green-600 text-slate-950 px-6 py-2 font-mono font-bold text-xs flex items-center gap-2 hover:bg-green-500">
-          <UserPlus size={14} /> REGISTRAR_CLIENTE
+          <UserPlus size={14} /> REGISTRAR CLIENTE
         </button>
       </div>
 

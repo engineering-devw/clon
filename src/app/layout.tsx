@@ -7,8 +7,8 @@ import { ThemeProvider } from "@/components/shared/ThemeProvider";
 const mono = JetBrains_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Óptica POS | Gestión Industrial",
-  description: "Sistema de gestión integral para ópticas",
+  title: "VISORIUM",
+  description: "Sistema de gestión integral para VISORIUM",
 };
 
 export default function RootLayout({

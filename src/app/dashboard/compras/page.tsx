@@ -1,27 +1,37 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react"; // Añadido useRef
 import { createClient } from "@/lib/supabase/client";
 import { 
-  Plus, Search, Truck, Upload, FileText, 
-  ChevronLeft, ChevronRight,PlusCircle, CheckCircle, Loader2, X, Trash2, Save 
+  Plus, Search, Truck, Upload, 
+  ChevronLeft, ChevronRight, PlusCircle, CheckCircle, Loader2, X, Trash2, Save,
+  Printer // Añadido Printer
 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 import { cn } from "@/lib/utils";
+import { useReactToPrint } from "react-to-print"; // Añadido
+import { TicketCompra } from "@/components/pos/TicketCompra"; // Añadido
 
 const ITEMS_PER_PAGE = 10;
 
-// Lista de bancos (puedes ajustarla a los que manejes)
+// Lista de bancos
 const LISTA_BANCOS = ["NEQUI", "BANCOLOMBIA", "DAVIPLATA", "EFECTY", "OTRO"];
 
 export default function ComprasPage() {
   const supabase = createClient();
+
+  // --- ESTADOS PARA IMPRESIÓN ---
+  const [printData, setPrintData] = useState<any>(null);
+  const ticketRef = useRef<HTMLDivElement>(null);
+  const handlePrint = useReactToPrint({ contentRef: ticketRef });
+
+  // Estados existentes
   const [metodoPago, setMetodoPago] = useState<"efectivo" | "transferencia" | "credito">("efectivo");
-  const [bancoSeleccionado, setBancoSeleccionado] = useState(""); // Nuevo: Banco para compra nueva
-  const [bancoAbono, setBancoAbono] = useState(""); // Nuevo: Banco para abonos manuales
+  const [bancoSeleccionado, setBancoSeleccionado] = useState(""); 
+  const [bancoAbono, setBancoAbono] = useState(""); 
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("todos"); // "todos", "pendiente", "pagado"
+  const [statusFilter, setStatusFilter] = useState("todos"); 
   const [montoAPagar, setMontoAPagar] = useState(0); 
   const [activeSession, setActiveSession] = useState<any>(null);
   const [metodoPagoAbono, setMetodoPagoAbono] = useState<"efectivo" | "transferencia">("efectivo"); 
@@ -41,8 +51,7 @@ export default function ComprasPage() {
   const [itemsCompra, setItemsCompra] = useState<any[]>([]);
   const [busquedaProd, setBusquedaProd] = useState("");
   const [resultadosProd, setResultadosProd] = useState<any[]>([]);
-  // --- EFECTO PARA ACTUALIZAR MONTO AUTOMÁTICAMENTE ---
-  // Esto arregla el problema de que el precio se quede en 0 al agregar productos
+
   useEffect(() => {
     if (metodoPago !== 'credito') {
       const total = itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0);
@@ -60,9 +69,7 @@ export default function ComprasPage() {
         .from("compras")
         .select("*, proveedores(nombre)", { count: "exact" });
 
-      // --- LÓGICA DE BÚSQUEDA ROBUSTA ---
       if (searchTerm) {
-        // 1. Buscamos primero si hay proveedores que coincidan con el nombre
         const { data: provs } = await supabase
           .from("proveedores")
           .select("id")
@@ -71,15 +78,12 @@ export default function ComprasPage() {
         const matchingProvIds = provs?.map(p => p.id) || [];
 
         if (matchingProvIds.length > 0) {
-          // Si encontramos proveedores, buscamos: (Factura coincida) OR (ID de proveedor esté en la lista)
           query = query.or(`numero_factura_proveedor.ilike.%${searchTerm}%,proveedor_id.in.(${matchingProvIds.join(',')})`);
         } else {
-          // Si no hay proveedores que coincidan, solo buscamos por número de factura
           query = query.ilike("numero_factura_proveedor", `%${searchTerm}%`);
         }
       }
 
-      // --- FILTRO DE ESTADO ---
       if (statusFilter === "pendiente") {
         query = query.gt("saldo_pendiente", 0);
       } else if (statusFilter === "pagado") {
@@ -103,6 +107,30 @@ export default function ComprasPage() {
 }, [currentPage, supabase, searchTerm, statusFilter]);
 
   useEffect(() => { fetchCompras(); }, [fetchCompras]);
+
+  // --- LÓGICA DE IMPRESIÓN ---
+  const prepararImpresion = async (compra: any) => {
+    try {
+      toast.info("Generando documento...");
+      const { data: items, error } = await supabase
+        .from("compra_items")
+        .select("*, productos(nombre, sku)")
+        .eq("compra_id", compra.id);
+
+      if (error) throw error;
+
+      setPrintData({ ...compra, items });
+
+      // Esperar a que el componente se monte en el div oculto
+      setTimeout(() => {
+        if (ticketRef.current) {
+          handlePrint();
+        }
+      }, 800);
+    } catch (err: any) {
+      toast.error("Error al cargar detalles: " + err.message);
+    }
+  };
 
   const loadModalData = async () => {
     const { data: provs } = await supabase.from("proveedores").select("id, nombre").order("nombre");
@@ -181,7 +209,9 @@ export default function ComprasPage() {
         monto_pagado: montoAPagar,
         saldo_pendiente: saldoDebiendo,
         metodo_pago: metodoFinal,
-        sesion_caja_id: activeSession.id
+        sesion_caja_id: activeSession.id,
+        monto_efectivo: metodoFinal === 'efectivo' ? montoAPagar : 0,
+        monto_transferencia: metodoFinal === 'transferencia' ? montoAPagar : 0,
       }).select().single();
 
       if (cErr) throw cErr;
@@ -194,7 +224,6 @@ export default function ComprasPage() {
         subtotal: i.cantidad * i.costo
       })));
 
-      // Registrar egreso en caja si hubo pago
       if (montoAPagar > 0) {
         await supabase.from("gastos_devoluciones").insert({
           sesion_caja_id: activeSession.id,
@@ -222,9 +251,16 @@ export default function ComprasPage() {
     setLoading(true);
     try {
       const nuevoSaldo = selectedCompraParaAbono.saldo_pendiente - montoAbonoManual;
-      const { error: cErr } = await supabase.from("compras").update({ 
-        saldo_pendiente: nuevoSaldo,
-        monto_pagado: selectedCompraParaAbono.monto_pagado + montoAbonoManual 
+      const { error: cErr } = await supabase.from("compras").update({
+        saldo_pendiente: nuevoSaldo,  
+        monto_pagado: selectedCompraParaAbono.monto_pagado + montoAbonoManual, 
+        monto_efectivo: metodoAbonoManual === 'efectivo' 
+          ? selectedCompraParaAbono.monto_efectivo + montoAbonoManual 
+          : selectedCompraParaAbono.monto_efectivo,
+        monto_transferencia: metodoAbonoManual === 'transferencia' 
+          ? selectedCompraParaAbono.monto_transferencia + montoAbonoManual 
+          : selectedCompraParaAbono.monto_transferencia,
+      
       }).eq("id", selectedCompraParaAbono.id);
 
       if (cErr) throw cErr;
@@ -248,7 +284,6 @@ export default function ComprasPage() {
 
   return (
     <div className="space-y-6">
-      {/* ... (Header y Tabla Historial se mantienen igual) ... */}
       <div className="flex justify-between items-center border-b border-border pb-6">
         <div>
           <h1 className="text-2xl font-mono font-bold text-foreground tracking-tighter uppercase">Registro de Compras</h1>
@@ -259,7 +294,6 @@ export default function ComprasPage() {
         </button>
       </div>
 
-      {/* BARRA DE FILTROS */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-muted/20 p-4 border border-border">
         <div className="relative md:col-span-2">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
@@ -270,7 +304,7 @@ export default function ComprasPage() {
             value={searchTerm} 
             onChange={(e) => {
               setSearchTerm(e.target.value);
-              setCurrentPage(1); // Resetear a pag 1 al buscar
+              setCurrentPage(1);
             }} 
           />
         </div>
@@ -280,7 +314,7 @@ export default function ComprasPage() {
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);
-            setCurrentPage(1); // Resetear a pag 1 al filtrar
+            setCurrentPage(1);
           }}
         >
           <option value="todos">TODOS LOS ESTADOS</option>
@@ -303,7 +337,7 @@ export default function ComprasPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} className="text-center py-10"><Loader2 className="animate-spin mx-auto text-blue-600" /></td></tr>
+              <tr><td colSpan={6} className="text-center py-10"><Loader2 className="animate-spin mx-auto text-blue-600" /></td></tr>
             ) : compras.map((c) => (
               <tr key={c.id} className="hover:bg-muted/50 transition-colors">
                 <td className="text-[10px] font-mono">{new Date(c.creado_at).toLocaleString()}</td>
@@ -312,62 +346,61 @@ export default function ComprasPage() {
                 <td className="font-mono font-bold text-blue-500">${c.total_compra.toLocaleString()}</td>
                 <td className={cn("font-mono font-bold", c.saldo_pendiente > 0 ? "text-red-500" : "text-green-500")}>${c.saldo_pendiente.toLocaleString()}</td>
                 <td className="text-right">
-                    {c.saldo_pendiente > 0 ? (
-                        <button 
-                        onClick={() => {
-                          supabase.from("sesiones_caja").select("*").eq("estado", "abierta").maybeSingle().then(({data}) => {
-                            if(!data) return toast.error("ABRA CAJA PARA PODER ABONAR");
-                            setActiveSession(data);
-                            setSelectedCompraParaAbono(c);
-                            setMontoAbonoManual(c.saldo_pendiente);
-                          });
-                        }}
-                        className="bg-green-200 text-slate-950 px-3 py-1 text-[10px] font-mono font-bold uppercase hover:bg-yellow-500 transition-colors flex items-center gap-1 ml-auto"
-                        >
-                        <PlusCircle size={12} /> Registrar_Abono
-                        </button>
-                    ) : (
-                        <div className="text-green-500 flex items-center justify-end gap-1 font-mono text-[9px] font-bold">
-                        <CheckCircle size={12} /> PAGADA
-                        </div>
-                    )}
+                    <div className="flex justify-end gap-2">
+                      <button 
+                        onClick={() => prepararImpresion(c)}
+                        className="p-2 border border-border hover:bg-foreground hover:text-background transition-colors"
+                        title="Imprimir Soporte"
+                      >
+                        <Printer size={14} />
+                      </button>
+
+                      {c.saldo_pendiente > 0 ? (
+                          <button 
+                          onClick={() => {
+                            supabase.from("sesiones_caja").select("*").eq("estado", "abierta").maybeSingle().then(({data}) => {
+                              if(!data) return toast.error("ABRA CAJA PARA PODER ABONAR");
+                              setActiveSession(data);
+                              setSelectedCompraParaAbono(c);
+                              setMontoAbonoManual(c.saldo_pendiente);
+                            });
+                          }}
+                          className="bg-green-200 text-slate-950 px-3 py-1 text-[10px] font-mono font-bold uppercase hover:bg-yellow-500 transition-colors flex items-center gap-1"
+                          >
+                          <PlusCircle size={12} /> Registrar_Abono
+                          </button>
+                      ) : (
+                          <div className="text-green-500 flex items-center justify-end gap-1 font-mono text-[9px] font-bold px-3">
+                          <CheckCircle size={12} /> PAGADA
+                          </div>
+                      )}
+                    </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {/* CONTROLES DE PAGINACIÓN */}
+        
         <div className="flex justify-between items-center bg-muted/20 border border-border p-4 mt-4 font-mono text-[10px] uppercase">
           <div className="text-muted-foreground">
             Mostrando <span className="text-foreground font-bold">{compras.length}</span> de <span className="text-foreground font-bold">{totalCount}</span> compras
           </div>
-          
           <div className="flex gap-2">
-            <button 
-              disabled={currentPage === 1 || loading}
-              onClick={() => setCurrentPage(prev => prev - 1)}
-              className="p-2 border border-border bg-background hover:bg-muted disabled:opacity-20 transition-colors"
-            >
-              <ChevronLeft size={16} />
-            </button>
-
-            <div className="flex items-center px-4 bg-background border border-border">
-              PÁGINA {currentPage} DE {Math.ceil(totalCount / ITEMS_PER_PAGE)}
-            </div>
-
-            <button 
-              disabled={currentPage * ITEMS_PER_PAGE >= totalCount || loading}
-              onClick={() => setCurrentPage(prev => prev + 1)}
-              className="p-2 border border-border bg-background hover:bg-muted disabled:opacity-20 transition-colors"
-            >
-              <ChevronRight size={16} />
-            </button>
+            <button disabled={currentPage === 1 || loading} onClick={() => setCurrentPage(prev => prev - 1)} className="p-2 border border-border bg-background hover:bg-muted disabled:opacity-20"><ChevronLeft size={16} /></button>
+            <div className="flex items-center px-4 bg-background border border-border">PÁGINA {currentPage} DE {Math.ceil(totalCount / ITEMS_PER_PAGE) || 1}</div>
+            <button disabled={currentPage * ITEMS_PER_PAGE >= totalCount || loading} onClick={() => setCurrentPage(prev => prev + 1)} className="p-2 border border-border bg-background hover:bg-muted disabled:opacity-20"><ChevronRight size={16} /></button>
           </div>
         </div>
-
       </div>
 
-      {/* MODAL NUEVA COMPRA */}
+      {/* COMPONENTE DE IMPRESIÓN OCULTO CON WRAPPER PERSISTENTE */}
+      <div style={{ display: "none" }}>
+        <div ref={ticketRef}>
+          {printData && <TicketCompra data={printData} />}
+        </div>
+      </div>
+
+      {/* MODALES EXISTENTES */}
       {showModal && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
           <div className="bg-background border border-border w-full max-w-4xl p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200 overflow-y-auto max-h-[90vh]">
@@ -399,7 +432,6 @@ export default function ComprasPage() {
               </div>
             </div>
           
-            {/* BUSCADOR Y TABLA (Se mantienen igual) */}
             <div className="relative">
               <div className="flex items-center gap-2 bg-muted/20 border border-border px-3 focus-within:border-blue-500">
                 <Search size={16} className="text-slate-500" />
@@ -448,59 +480,36 @@ export default function ComprasPage() {
               </table>
             </div>
 
-            {/* SECCIÓN DE FINANZAS DE COMPRA MEJORADA */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-blue-500/5 p-6 border border-blue-500/20">
                 <div className="space-y-1">
                     <label className="text-[10px] font-mono text-muted-foreground uppercase">Forma de Pago</label>
-                    <select 
-                        className="w-full bg-background border border-border p-2 text-xs font-mono"
-                        value={metodoPago}
-                        onChange={(e: any) => setMetodoPago(e.target.value)}
-                    >
+                    <select className="w-full bg-background border border-border p-2 text-xs font-mono" value={metodoPago} onChange={(e: any) => setMetodoPago(e.target.value)}>
                         <option value="efectivo">CONTADO POR EFECTIVO</option>
                         <option value="transferencia">CONTADO POR TRANSFERENCIA</option>
                         <option value="credito">CRÉDITO / ABONO</option>
                     </select>
                 </div>
-
-                {/* SELECTOR DE BANCO PARA COMPRA NUEVA */}
                 {(metodoPago === 'transferencia' || (metodoPago === 'credito' && metodoPagoAbono === 'transferencia')) && (
                   <div className="space-y-1">
                     <label className="text-[10px] font-mono text-muted-foreground uppercase">Desde Banco:</label>
-                    <select 
-                      className="w-full bg-background border border-border p-2 text-xs font-mono font-bold text-blue-600"
-                      value={bancoSeleccionado}
-                      onChange={(e) => setBancoSeleccionado(e.target.value)}
-                    >
+                    <select className="w-full bg-background border border-border p-2 text-xs font-mono font-bold text-blue-600" value={bancoSeleccionado} onChange={(e) => setBancoSeleccionado(e.target.value)}>
                       <option value="">-- ELIJA BANCO --</option>
                       {LISTA_BANCOS.map(b => <option key={b} value={b}>{b}</option>)}
                     </select>
                   </div>
                 )}
-
                 {metodoPago === 'credito' && (
                     <div className="space-y-1">
                         <label className="text-[10px] font-mono text-muted-foreground uppercase">Abonar con:</label>
-                        <select 
-                            className="w-full bg-background border border-border p-2 text-xs font-mono"
-                            value={metodoPagoAbono}
-                            onChange={(e: any) => setMetodoPagoAbono(e.target.value)}
-                        >
+                        <select className="w-full bg-background border border-border p-2 text-xs font-mono" value={metodoPagoAbono} onChange={(e: any) => setMetodoPagoAbono(e.target.value)}>
                             <option value="efectivo">EFECTIVO FÍSICO</option>
                             <option value="transferencia">TRANSFERENCIA BANCARIA</option>
                         </select>
                     </div>
                 )}
-
                 <div className="space-y-1">
                     <label className="text-[10px] font-mono text-muted-foreground uppercase">Monto Pagado Hoy</label>
-                    <input 
-                        type="number" 
-                        className="w-full bg-background border border-border p-2 text-sm font-mono text-green-600 font-bold"
-                        value={montoAPagar}
-                        onChange={(e) => setMontoAPagar(parseFloat(e.target.value) || 0)}
-                        disabled={metodoPago !== 'credito'}
-                    />
+                    <input type="number" className="w-full bg-background border border-border p-2 text-sm font-mono text-green-600 font-bold" value={montoAPagar} onChange={(e) => setMontoAPagar(parseFloat(e.target.value) || 0)} disabled={metodoPago !== 'credito'} />
                 </div>
             </div>
 
@@ -510,15 +519,13 @@ export default function ComprasPage() {
                 <p className="text-2xl font-mono font-bold text-blue-500">${itemsCompra.reduce((acc, i) => acc + (i.cantidad * i.costo), 0).toLocaleString()}</p>
               </div>
               <button onClick={guardarCompra} disabled={loading || itemsCompra.length === 0} className="bg-green-600 text-slate-950 px-10 py-4 font-mono font-bold text-xs uppercase flex items-center gap-2 hover:bg-green-500 disabled:opacity-30">
-                {loading ? <Loader2 className="animate-spin" size={16}/> : <Save size={16} />}
-                Confirmar Ingreso de Mercancía
+                {loading ? <Loader2 className="animate-spin" size={16}/> : <Save size={16} />} Confirmar Ingreso de Mercancía
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL ABONO CON SELECCIÓN DE BANCO */}
       {selectedCompraParaAbono && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
           <div className="bg-background border border-border w-full max-w-sm p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
@@ -529,50 +536,32 @@ export default function ComprasPage() {
                 </div>
                   <button onClick={() => setSelectedCompraParaAbono(null)}><X size={20}/></button>
               </div>
-
               <div className="space-y-4">
                 <div className="bg-muted/50 p-4 border border-border text-center">
                   <span className="text-[10px] font-mono text-muted-foreground uppercase block">Deuda Actual:</span>
                   <span className="text-xl font-mono font-bold text-red-500">${selectedCompraParaAbono.saldo_pendiente.toLocaleString()}</span>
                 </div>
-
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Monto a Abonar</label>
-                  <input 
-                    type="number" 
-                    className="w-full bg-background border border-border p-3 text-xl font-mono text-green-600 font-bold focus:border-green-600 outline-none"
-                    value={montoAbonoManual}
-                    onChange={(e) => setMontoAbonoManual(parseFloat(e.target.value) || 0)}
-                  />
+                  <input type="number" className="w-full bg-background border border-border p-3 text-xl font-mono text-green-600 font-bold" value={montoAbonoManual} onChange={(e) => setMontoAbonoManual(parseFloat(e.target.value) || 0)} />
                 </div>
-
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Medio de Pago</label>
-                    <select 
-                      className="w-full bg-background border border-border p-3 font-mono text-xs"
-                      value={metodoAbonoManual}
-                      onChange={(e: any) => setMetodoAbonoManual(e.target.value)}
-                    >
+                    <select className="w-full bg-background border border-border p-3 font-mono text-xs" value={metodoAbonoManual} onChange={(e: any) => setMetodoAbonoManual(e.target.value)}>
                       <option value="efectivo">EFECTIVO FÍSICO</option>
                       <option value="transferencia">TRANSFERENCIA BANCARIA</option>
                     </select>
                 </div>
-
                 {metodoAbonoManual === 'transferencia' && (
                   <div className="space-y-1">
                     <label className="text-[10px] font-mono text-muted-foreground uppercase font-bold">Desde Banco:</label>
-                    <select 
-                      className="w-full bg-background border border-border p-3 font-mono text-xs font-bold text-blue-600"
-                      value={bancoAbono}
-                      onChange={(e) => setBancoAbono(e.target.value)}
-                    >
+                    <select className="w-full bg-background border border-border p-3 font-mono text-xs font-bold text-blue-600" value={bancoAbono} onChange={(e) => setBancoAbono(e.target.value)}>
                       <option value="">-- ELIJA BANCO --</option>
                       {LISTA_BANCOS.map(b => <option key={b} value={b}>{b}</option>)}
                     </select>
                   </div>
                 )}
             </div>
-
             <div className="pt-4 flex gap-2">
               <button onClick={() => setSelectedCompraParaAbono(null)} className="flex-1 border border-border py-4 text-[10px] font-mono font-bold uppercase hover:bg-muted">Cancelar</button>
               <button onClick={handleRegistrarAbono} disabled={loading || montoAbonoManual <= 0} className="flex-1 bg-green-600 text-slate-950 py-4 text-[10px] font-mono font-bold uppercase hover:bg-green-500 flex items-center justify-center gap-2">
