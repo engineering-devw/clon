@@ -6,8 +6,9 @@ interface TicketDevolucionProps {
 }
 
 export const TicketDevolucion = forwardRef<HTMLDivElement, TicketDevolucionProps>(({ data, tipo }, ref) => {
+  
   if (!data) return null;
-
+  
   const esCliente = tipo === "cliente";
   const infoEntidad = esCliente ? data.ventas?.clientes : data.compras?.proveedores;
   const consecutivoOriginal = esCliente ? data.ventas?.consecutivo : data.compras?.numero_factura_proveedor;

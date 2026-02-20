@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { 
   Search, Filter, ChevronLeft, ChevronRight, 
   Printer, Loader2, Calendar, User, CreditCard, 
-  Banknote, Layers, ArrowUpRight, PlusCircle, X
+  Banknote, Layers, ArrowUpRight, PlusCircle, X, TrendingUp, DollarSign 
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,10 @@ export default function HistorialVentasPage() {
   const [montoAbono, setMontoAbono] = useState(0);
   const [metodoAbono, setMetodoAbono] = useState<"efectivo" | "transferencia">("efectivo");
   const [activeSession, setActiveSession] = useState<any>(null);
+
+  const [totalVentas, setTotalVentas] = useState(0);
+  const [gananciaReal, setGananciaReal] = useState(0);
+
 
   // --- CARGAR VENTAS ---
   const fetchVentas = useCallback(async () => {
@@ -95,6 +99,8 @@ export default function HistorialVentasPage() {
       setVentas(ventasFormateadas);
       setTotalCount(count || 0);
 
+      await calcularTotalesYGanancia();
+
     } catch (error: any) {
       console.error("Error completo:", error);
       toast.error("Error al cargar historial: " + error.message);
@@ -102,7 +108,65 @@ export default function HistorialVentasPage() {
       setLoading(false);
     }
   }, [currentPage, search, filtroEstado, filtroFecha, supabase]);
+  const calcularTotalesYGanancia = async () => {
+    try {
+      // Construir query similar a fetchVentas pero sin paginación
+      let queryTotales = supabase
+        .from("vista_ventas_historial")
+        .select("id, total_venta, estado");
 
+      if (filtroFecha) {
+        const inicioLocal = new Date(`${filtroFecha}T00:00:00`);
+        const finLocal = new Date(`${filtroFecha}T23:59:59`);
+        queryTotales = queryTotales.gte("creado_at", inicioLocal.toISOString()).lte("creado_at", finLocal.toISOString());
+      }
+
+      if (search) {
+        const term = `%${search}%`;
+        queryTotales = queryTotales.or(`factura_numero.ilike.${term},cliente_nombre.ilike.${term},cliente_documento.ilike.${term}`);
+      }
+
+      if (filtroEstado !== "todos") {
+        queryTotales = queryTotales.eq("estado", filtroEstado);
+      }
+
+      const { data: ventasData, error: errorVentas } = await queryTotales;
+      
+      if (errorVentas) throw errorVentas;
+
+      // Sumar total de ventas (excluyendo anuladas)
+      const total = ventasData
+        ?.filter(v => v.estado !== 'anulada')
+        .reduce((acc, v) => acc + v.total_venta, 0) || 0;
+      
+      setTotalVentas(total);
+
+      // Para calcular ganancia, necesitamos los items de TODAS las ventas filtradas
+      const ventaIds = ventasData?.map(v => v.id) || [];
+      
+      if (ventaIds.length > 0) {
+        const { data: itemsData, error: errorItems } = await supabase
+          .from("venta_items")
+          .select("precio_unitario, precio_costo_snapshot, cantidad")
+          .in("venta_id", ventaIds);
+
+        if (errorItems) throw errorItems;
+
+        // Ganancia = (Precio Venta - Precio Costo) * Cantidad
+        const ganancia = itemsData?.reduce((acc, item) => {
+          const gananciaPorItem = (item.precio_unitario - item.precio_costo_snapshot) * item.cantidad;
+          return acc + gananciaPorItem;
+        }, 0) || 0;
+
+        setGananciaReal(ganancia);
+      } else {
+        setGananciaReal(0);
+      }
+
+    } catch (error: any) {
+      console.error("Error al calcular totales:", error);
+    }
+  };
   useEffect(() => { fetchVentas(); }, [fetchVentas]);
 
 // --- LÓGICA DE RE-IMPRESIÓN ---
@@ -206,6 +270,42 @@ const handleAbonarVenta = async () => {
           <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest">Registros encontrados: {totalCount}</p>
         </div>
         <button onClick={() => fetchVentas()} className="p-2 border border-border hover:bg-muted"><RotateCcw size={16} /></button>
+      </div>
+
+      {/*  CAJITAS DE TOTALES - VERSIÓN COMPACTA */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* Total de Ventas */}
+        <div className="bg-gradient-to-br from-green-500/10 to-green-600/5 border border-green-500/20 p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[9px] font-mono text-green-600/70 uppercase tracking-widest mb-1">Total Ventas</p>
+              <p className="text-xl font-mono font-bold text-green-600">
+                ${totalVentas.toLocaleString()}
+              </p>
+            </div>
+            <div className="p-2 bg-green-500/10 border border-green-500/20">
+              <DollarSign className="text-green-600" size={18} />
+            </div>
+          </div>
+        </div>
+
+        {/* Ganancia Real */}
+        <div className="bg-gradient-to-br from-blue-500/10 to-blue-600/5 border border-blue-500/20 p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[9px] font-mono text-blue-600/70 uppercase tracking-widest mb-1">Ganancia Real</p>
+              <p className="text-xl font-mono font-bold text-blue-600">
+                ${gananciaReal.toLocaleString()}
+              </p>
+              <p className="text-[8px] font-mono text-blue-600/50 mt-0.5">
+                {totalVentas > 0 ? `${((gananciaReal / totalVentas) * 100).toFixed(1)}% margen` : '0% margen'}
+              </p>
+            </div>
+            <div className="p-2 bg-blue-500/10 border border-blue-500/20">
+              <TrendingUp className="text-blue-600" size={18} />
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* BARRA DE FILTROS INDUSTRIAL */}
