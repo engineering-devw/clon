@@ -46,6 +46,7 @@ export default function POSPage() {
 
   const [clienteSearchQuery, setClienteSearchQuery] = useState("");
   const [clienteResults, setClienteResults] = useState<Cliente[]>([]);
+  const [observaciones, setObservaciones] = useState("");
 
   const fetchDefaultCliente = useCallback(async () => {
     const { data: cli } = await supabase
@@ -154,7 +155,8 @@ const handleProcessSale = async () => {
       monto_pagado: dineroRealmentePagado,
       saldo_pendiente: saldoPendiente,
       estado: saldoPendiente > 0 ? "abono_parcial" : "pagada",
-      descuento_global: descuentoGlobal
+      descuento_global: descuentoGlobal,
+      observaciones: observaciones 
     }).select().single();
 
     if (vErr) throw vErr;
@@ -209,7 +211,7 @@ const handleProcessSale = async () => {
 
     // 4. Preparar datos para el ticket físico de venta
     const infoTicket = {
-      venta: { ...venta, descuento_global: descuentoGlobal },
+      venta: { ...venta, descuento_global: descuentoGlobal, observaciones: observaciones },
       items: cart.map(i => ({ 
         ...i,
         descuento_valor: i.descuento_valor,
@@ -232,6 +234,7 @@ const handleProcessSale = async () => {
       toast.success("VENTA FINALIZADA EXITOSAMENTE");
       setCart([]);
       setDescuentoGlobal(0);
+      setObservaciones("");
       setShowPaymentModal(false);
       setMontoEfectivo(0);
       setMontoTransferencia(0);
@@ -337,6 +340,18 @@ const handleProcessSale = async () => {
                             ))}
                         </div>
                     )}
+                </div>
+                <div className="space-y-2 pt-4 border-t border-border">
+                  <label className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest font-bold">
+                    Observaciones
+                  </label>
+                  <textarea
+                    className="w-full bg-background border border-border p-2 text-xs font-mono resize-none"
+                    rows={3}
+                    placeholder="NOTAS ADICIONALES DE LA VENTA..."
+                    value={observaciones}
+                    onChange={(e) => setObservaciones(e.target.value)}
+                  />
                 </div>
             </div>   
           <div className="space-y-3 pt-4 border-t border-border">

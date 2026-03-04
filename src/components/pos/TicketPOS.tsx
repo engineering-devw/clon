@@ -1,4 +1,4 @@
-import React from "react";
+import React, { use, useState } from "react";
 
 interface TicketProps {
   venta: any;
@@ -14,7 +14,7 @@ export const TicketPOS = React.forwardRef<HTMLDivElement, TicketProps>(
     const subtotalBruto = items?.reduce((acc, item) => acc + (item.cantidad * (item.precio_venta || 0)), 0) || 0;
     const totalDescuentosArticulos = items?.reduce((acc, item) => acc + (Number(item.descuento_porc) || 0), 0) || 0;
     const descuentoGlobal = Number(venta?.descuento_global || 0);
-
+    
       return (
       <div ref={ref} className="p-4 w-[280px] bg-white text-black font-mono text-[10px] uppercase leading-tight">
         {/* ... ENCABEZADO E INFO VENTA IGUAL ... */}
@@ -122,12 +122,19 @@ export const TicketPOS = React.forwardRef<HTMLDivElement, TicketProps>(
           )}
         </div>
 
+        {venta?.observaciones && (
+          <div className="mb-2 border-t border-black border-dashed pt-2">
+            <p className="font-bold text-[9px] mb-1">OBSERVACIONES:</p>
+            <p className="text-[9px] whitespace-pre-wrap">{venta.observaciones}</p>
+          </div>
+        )}
+
         {(Number(venta?.saldo_pendiente) > 0) && (
           <div className="text-black p-1 text-center mb-2 font-bold">
             <p>SALDO PENDIENTE: ${Number(venta.saldo_pendiente).toLocaleString()}</p>
           </div>
         )}
-
+              
         <div className="text-center text-[8px] space-y-1 mt-4">
           <p className="font-bold">GRACIAS POR SU COMPRA</p>
           <p>VISORIUM - V2026</p>

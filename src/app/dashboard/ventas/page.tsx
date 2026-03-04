@@ -194,7 +194,8 @@ const preparePrint = async (venta: any) => {
     const infoTicket = {
       venta: {
         ...venta,
-        descuento_global: venta.descuento_global || 0
+        descuento_global: venta.descuento_global || 0,
+        observaciones: venta.observaciones || ""
       },
       items: items.map(item => ({
         nombre: item.nombre_snapshot, // Usamos el nombre guardado
@@ -207,6 +208,7 @@ const preparePrint = async (venta: any) => {
       pagos: { efectivo, transferencia, banco },
       cambio: 0
     };
+    
 
     setPrintData(infoTicket);
 
