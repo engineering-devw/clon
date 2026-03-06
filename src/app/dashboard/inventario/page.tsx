@@ -109,9 +109,12 @@ export default function InventarioPage() {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const data = Object.fromEntries(formData.entries());
-    
+    const dataToSend = {
+      ...data,
+      precio_mayorista : data.precio_mayorista ? parseFloat(data.precio_mayorista as string) : 0,
+    }
     try {
-      await processUpsert(data);
+      await processUpsert(dataToSend);
       toast.success("Operación exitosa");
       setShowManualModal(false);
       fetchProductos();
@@ -139,14 +142,16 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     
     // El valor que el usuario escribe ahora es el "incremento"
     const cantidadASumar = parseInt(updates.stock as string);
-
+    const precioMayorista = updates.precio_mayorista 
+    ? parseFloat(updates.precio_mayorista as string) 
+    : 0;
     try {
       const { error } = await supabase.rpc('upsert_producto_incremental', {
         p_sku: editingProduct.sku,
         p_nombre: updates.nombre as string,
         p_precio_costo: parseFloat(updates.precio_costo as string),
         p_precio_venta: parseFloat(updates.precio_venta as string),
-        p_precio_mayorista: parseFloat(updates.precio_mayorista as string) || 0,
+        p_precio_mayorista: precioMayorista,
         p_stock: cantidadASumar, // Enviamos directamente lo que se quiere sumar (ej: 5)
         p_tipo: updates.tipo as string
       });
@@ -264,15 +269,15 @@ const handleEditSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase">Precio Costo</label>
-                  <input name="precio_costo" type="number" step="0.01" defaultValue={editingProduct?.precio_costo} required className="w-full" />
+                  <input name="precio_costo" type="number" step="1000" defaultValue={editingProduct?.precio_costo} required className="w-full" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase">Precio Venta</label>
-                  <input name="precio_venta" type="number" step="0.01" defaultValue={editingProduct?.precio_venta} required className="w-full font-bold text-green-600" />
+                  <input name="precio_venta" type="number" step="1000" defaultValue={editingProduct?.precio_venta} required className="w-full font-bold text-green-600" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-mono text-muted-foreground uppercase">Precio Mayorista</label>
-                  <input name="precio_mayorista" type="number" step="0.01" defaultValue={editingProduct?.precio_mayorista} required className="w-full font-bold text-blue-600" />
+                  <input name="precio_mayorista" type="number" step="1000" defaultValue={editingProduct?.precio_mayorista}  className="w-full font-bold text-blue-600" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
