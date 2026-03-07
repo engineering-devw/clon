@@ -204,7 +204,12 @@ const preparePrint = async (venta: any) => {
         precio_unitario: item.precio_unitario,
         descuento_porc: item.descuento_porc
       })),
-      cliente: venta.clientes,
+      cliente: {
+        nombre: venta.clientes?.nombre,
+        numero_documento: venta.clientes?.numero_documento,
+        telefono: venta.cliente_telefono || "", 
+        direccion: venta.cliente_direccion || ""
+      },
       pagos: { efectivo, transferencia, banco },
       cambio: 0
     };

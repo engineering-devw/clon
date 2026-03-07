@@ -30,6 +30,8 @@ export const TicketPOS = React.forwardRef<HTMLDivElement, TicketProps>(
           <div className="mt-1">
             <p className="font-bold">CLIENTE: {cliente?.nombre || "CONSUMIDOR FINAL"}</p>
             <p>DOCUMENTO: {cliente?.numero_documento || "222222222222"}</p>
+            <p>TELÉFONO: {cliente?.telefono || ""}</p>
+            <p>DIRECCIÓN: {cliente?.direccion || ""}</p>
           </div>
         </div>
 
